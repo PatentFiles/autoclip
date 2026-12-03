@@ -1,0 +1,29 @@
+DEMONSTRATION MEDIA
+
+Title: Freeride Skateboarding & Downhill Slides
+Creator: GravitySkateboards
+Original publication: 28 August 2012
+Original source: https://www.youtube.com/watch?v=X2dNmH5tnSI
+File and verified license information:
+https://commons.wikimedia.org/wiki/File:Freeride_Skateboarding_%26_Downhill_Slides.webm
+Downloaded media:
+https://upload.wikimedia.org/wikipedia/commons/5/5d/Freeride_Skateboarding_%26_Downhill_Slides.webm
+
+License: Creative Commons Attribution 3.0 Unported (CC BY 3.0)
+https://creativecommons.org/licenses/by/3.0/
+
+Changes for this demonstration:
+- Selected approximately 00:25–00:41 of the original footage.
+- Removed audio.
+- Resized to 960 x 540 and transcoded to H.264 MP4 with fast start.
+- Extracted poster.jpg from the resulting clip at approximately 00:03.
+- Extracted poster-1.jpg through poster-6.jpg at 0, 2, 4, 6, 9, and 12 seconds
+  of sample.mp4, resized to 640 x 360 for lightweight card previews.
+- The interface may crop the display into a portrait viewport.
+
+This is pre-existing, licensed real footage used only as a UI sample.
+No endorsement by the creator or the people shown is implied.
+Demonstration scores and titles are interface examples, not measured outcomes.
+
+The source file page records a license review confirming the stated CC BY 3.0
+license on 29 May 2015. Source and license checked on 3 December 2026.
