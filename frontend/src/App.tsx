@@ -1,99 +1,91 @@
-import { useEffect, useState } from 'react'
-import { NavLink, Outlet } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 
-import { api, type SystemStatus } from './api'
+import { Icon } from './components/Icon'
+import { Modal } from './components/Modal'
+import { WorkspaceContext, type WorkspacePanel } from './workspace'
 
-/**
- * Application shell.
- *
- * A masthead rather than a sidebar: this is a four-screen tool, and a
- * persistent nav rail would spend a fifth of the width restating that.
- */
+const PANEL_COPY: Record<WorkspacePanel, { title: string; description: string; items: string[] }> = {
+  channels: { title: 'Channel monitoring', description: 'Keep all your source channels in one workspace.', items: ['Channel search and new-upload monitoring are planned for the next integration.', 'You can import an individual YouTube video or upload your own file today.', 'No channel is being monitored by this workspace yet.'] },
+  calendar: { title: 'Publishing calendar', description: 'A release schedule for every brand and destination.', items: ['Social publishing is not connected yet.', 'Clips can already be edited, exported, and downloaded.', 'Future schedules will use your selected timezone, including America/Phoenix.'] },
+  connections: { title: 'Connected accounts', description: 'Your destination accounts will appear here.', items: ['YouTube · Instagram · Facebook · TikTok', 'No social accounts are connected. No posts will be published from this preview.', 'Official account authorization and publishing integrations are the next step.'] },
+  analytics: { title: 'Clip analytics', description: 'Separate a selection score from real audience results.', items: ['Each clip’s current score is an AI ranking aid.', 'Views, watch time, and retention will appear after publishing integrations are connected.', 'A ranking score is not a prediction or guarantee of performance.'] },
+  credits: { title: 'Workspace usage', description: 'This version uses the self-hosted clipping engine.', items: ['No credit balance or paid subscription is connected.', 'Processing uses the computer running your worker and your selected model provider.', 'Your provider may charge for model requests. Local models use your own hardware.'] },
+  upgrade: { title: 'Premium automation', description: 'The subscription layer is planned around your clipping workflow.', items: ['Source monitoring, multiple brands, scheduling, and customer workspaces.', 'Checkout is not enabled in this version.', 'Plans and billing will be available when the hosted subscription service is connected.'] },
+  notifications: { title: 'Activity', description: 'There are no publishing notifications.', items: ['Open a project to see live processing progress.', 'Completed clips remain available in their project.', 'Account and publishing alerts will appear here when those services are connected.'] },
+  workspace: { title: 'Your workspace', description: 'A personal clipping workspace, ready for your own footage.', items: ['My projects contains the videos processed by your connected engine.', 'Sample workspace is a clearly labeled visual demonstration.', 'Multiple customer workspaces and team permissions are planned for the hosted version.'] },
+  storage: { title: 'Media storage', description: 'Original footage and exports stay with the clipping engine today.', items: ['Google Drive archiving is planned; no Drive account is connected yet.', 'Download completed clips directly from their cards.', 'Each customer will be able to connect their own archive when Drive support is added.'] },
+  help: { title: 'Using your clip workspace', description: 'Browse, compare, and finish clips in one place.', items: ['Search filters clip titles, opening hooks, and selection explanations.', 'Click a score to see why a clip was chosen. Unscored quality badges show an em dash.', 'Play previews the rendered video. Scissors opens trimming and captions. Download saves an existing export.', 'Use Ctrl K or Command K to focus search. Press Escape to close a dialog.'] },
+}
+
+/** Screenshot-led shell: compact rail and header leave the canvas to the clips. */
 export function App() {
-  const [system, setSystem] = useState<SystemStatus | null>(null)
+  const location = useLocation()
+  const previewOnly = import.meta.env.VITE_PREVIEW_MODE === 'true'
+  const [search, setSearch] = useState('')
+  const [projectTitle, setProjectTitle] = useState('My projects')
+  const [panel, setPanel] = useState<WorkspacePanel | null>(null)
+  const searchRef = useRef<HTMLInputElement>(null)
+  const demo = location.pathname === '/demo'
 
+  useEffect(() => { setSearch('') }, [location.pathname])
   useEffect(() => {
-    api.system().then(setSystem).catch(() => setSystem(null))
+    const focusSearch = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        searchRef.current?.focus()
+      }
+    }
+    window.addEventListener('keydown', focusSearch)
+    return () => window.removeEventListener('keydown', focusSearch)
   }, [])
 
-  return (
-    <div className="min-h-screen bg-ink-900">
-      <header className="border-b border-ink-800">
-        <div className="mx-auto flex max-w-[1600px] items-baseline gap-8 px-6 py-4 lg:px-10">
-          <NavLink to="/" className="group flex items-baseline gap-2.5">
-            <span className="font-display text-2xl leading-none text-ink-100">
-              Auto<span className="italic text-sodium-500">Clip</span>
-            </span>
-          </NavLink>
+  const navLink = (to: string, icon: string, title: string, end = false) => (
+    <NavLink to={to} end={end} aria-label={title} title={title} className={({ isActive }) => 'ac-nav-item' + (isActive ? ' is-active' : '')}><Icon name={icon} /><span className="ac-tooltip">{title}</span></NavLink>
+  )
+  const navPanel = (name: WorkspacePanel, icon: string, title: string) => (
+    <button type="button" className="ac-nav-item" onClick={() => setPanel(name)} aria-label={title} title={title}><Icon name={icon} /><span className="ac-tooltip">{title}</span></button>
+  )
 
-          <nav className="flex items-baseline gap-6">
-            <TopLink to="/" end>
-              New
-            </TopLink>
-            <TopLink to="/settings">Settings</TopLink>
+  return (
+    <WorkspaceContext.Provider value={{ search, setSearch, setProjectTitle, openPanel: setPanel, previewOnly }}>
+      <div className="ac-shell">
+        <aside className="ac-sidebar" aria-label="Workspace navigation">
+          <Link to={previewOnly ? '/demo' : '/'} className="ac-logo" aria-label="AutoClip home" title="AutoClip home"><Icon name="panel" /></Link>
+          <button className="ac-avatar" onClick={() => setPanel('workspace')} aria-label="Your workspace" title="Your workspace">A</button>
+          <nav className="ac-nav" aria-label="Main navigation">
+            {navPanel('workspace', 'users', 'Workspace')}
+            {navLink('/', 'grid', 'My projects', true)}
+            {navLink('/new', 'film', 'New project')}
+            {navPanel('channels', 'broadcast', 'Source channels')}
+            {navLink('/demo', 'scissors', 'Sample workspace')}
+            {navLink('/settings', 'palette', 'Styles and settings')}
+            {navLink('/library', 'library', 'Clip library')}
+            {navPanel('calendar', 'calendar', 'Publishing calendar')}
+            {navPanel('analytics', 'chart', 'Analytics')}
+            {navPanel('connections', 'link', 'Connected accounts')}
           </nav>
-
-          <div className="ml-auto flex items-baseline gap-5">
-            {system && <SystemBadge system={system} />}
+          <nav className="ac-sidebar-bottom" aria-label="Workspace tools">
+            {navLink('/settings', 'flask', 'Model settings')}
+            {navPanel('storage', 'database', 'Storage')}
+            {navPanel('help', 'book', 'Workspace guide')}
+            {navPanel('upgrade', 'gift', 'Premium features')}
+            {navPanel('help', 'help', 'Help')}
+          </nav>
+        </aside>
+        <header className="ac-topbar">
+          <div className="ac-breadcrumb"><Link to={previewOnly ? '/demo' : '/'}>My projects</Link><span aria-hidden="true">/</span><span className="ac-project-title" title={projectTitle}>{projectTitle}</span></div>
+          <label className="ac-search"><Icon name="search" size={16} /><input ref={searchRef} type="search" className="ac-search-input" placeholder="Find clips by title or hook…" aria-label="Find clips by title or hook" value={search} onChange={(event) => setSearch(event.target.value)} /><kbd className="ac-shortcut">⌘K</kbd></label>
+          <div className="ac-top-actions">
+            <button className="ac-icon-button" onClick={() => setPanel('notifications')} aria-label="Activity" title="Activity"><Icon name="bell" size={17} /></button>
+            <button className="ac-credit-button" onClick={() => setPanel('credits')}><Icon name="bolt" size={15} />Credits</button>
+            <button className="ac-upgrade-button" onClick={() => setPanel('upgrade')}>Upgrade</button>
           </div>
-        </div>
-      </header>
-
-      <main className="mx-auto max-w-[1600px] px-6 pb-24 lg:px-10">
-        <Outlet />
-      </main>
-    </div>
-  )
-}
-
-function TopLink({
-  to,
-  end,
-  children,
-}: {
-  to: string
-  end?: boolean
-  children: React.ReactNode
-}) {
-  return (
-    <NavLink
-      to={to}
-      end={end}
-      className={({ isActive }) =>
-        [
-          'text-sm font-medium transition-colors duration-200',
-          isActive ? 'text-sodium-500' : 'text-ink-400 hover:text-ink-200',
-        ].join(' ')
-      }
-    >
-      {children}
-    </NavLink>
-  )
-}
-
-/**
- * Compact machine status.
- *
- * Surfaced permanently rather than hidden in settings because the two things it
- * reports — whether ffmpeg can render, and whether the GPU is being used — are
- * the two that change how long everything takes.
- */
-function SystemBadge({ system }: { system: SystemStatus }) {
-  const accel = system.accel.toUpperCase()
-  return (
-    <div className="hidden items-baseline gap-4 text-xs md:flex">
-      <span className="numeric text-ink-400">
-        {accel}
-        {system.gpu_name && accel === 'CUDA' && (
-          <span className="text-ink-600"> · {system.gpu_name.replace('NVIDIA GeForce ', '')}</span>
-        )}
-      </span>
-      <span
-        className={system.ready ? 'text-ink-400' : 'text-signal-bad'}
-        title={system.ready ? 'All required components present' : 'Run autoclip doctor'}
-      >
-        {system.ready ? 'ready' : 'not ready'}
-      </span>
-    </div>
+        </header>
+        <main className={'ac-main' + (demo ? ' is-demo' : '')} id="main-content"><Outlet /></main>
+        <button className="ac-help-button" onClick={() => setPanel('help')} aria-label="Open help" title="Help"><Icon name="headset" /></button>
+        {panel && <Modal title={PANEL_COPY[panel].title} subtitle={PANEL_COPY[panel].description} onClose={() => setPanel(null)}><ul className="ac-info-list">{PANEL_COPY[panel].items.map((item) => <li key={item}>{item}</li>)}</ul>{panel === 'channels' && !previewOnly && <Link className="btn btn-primary" to="/new" onClick={() => setPanel(null)}>Import a video</Link>}</Modal>}
+      </div>
+    </WorkspaceContext.Provider>
   )
 }
