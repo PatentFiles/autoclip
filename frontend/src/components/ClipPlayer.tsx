@@ -35,6 +35,8 @@ export function ClipPlayer({
   style,
   ratio,
   cropPath,
+  seekRequest,
+  onTimeChange,
 }: {
   src: string
   startS: number
@@ -43,8 +45,11 @@ export function ClipPlayer({
   style: CaptionStyle | undefined
   ratio: string
   cropPath?: CropPath | null
+  seekRequest?: { time: number; nonce: number } | null
+  onTimeChange?: (time: number) => void
 }) {
   const video = useRef<HTMLVideoElement>(null)
+  const [nativeAspect, setNativeAspect] = useState<[number, number]>([16, 9])
   const [playing, setPlaying] = useState(false)
   const [time, setTime] = useState(startS)
   const [volume, setVolume] = useState(readStoredVolume)
@@ -89,6 +94,19 @@ export function ClipPlayer({
     element.pause()
   }, [src, startS])
 
+  const seek = useCallback((target: number) => {
+    const element = video.current
+    if (!element) return
+    const next = Math.max(startS, Math.min(endS - 0.01, target))
+    element.currentTime = next
+    setTime(next)
+    onTimeChange?.(next)
+  }, [startS, endS, onTimeChange])
+
+  useEffect(() => { if (seekRequest) seek(seekRequest.time) }, [seekRequest, seek])
+
+  useEffect(() => { onTimeChange?.(time) }, [time, onTimeChange])
+
   const onTimeUpdate = useCallback(() => {
     const element = video.current
     if (!element) return
@@ -101,6 +119,14 @@ export function ClipPlayer({
     }
     setTime(element.currentTime)
   }, [endS, startS])
+
+  useEffect(() => {
+    if (!playing) return
+    let frame = 0
+    const tick = () => { onTimeUpdate(); if (video.current && !video.current.paused) frame = requestAnimationFrame(tick) }
+    frame = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(frame)
+  }, [playing, onTimeUpdate])
 
   const toggle = () => {
     const element = video.current
@@ -121,7 +147,7 @@ export function ClipPlayer({
   const duration = Math.max(0.01, endS - startS)
 
   const cropStyle = cropWindowStyle(cropPath, elapsed)
-  const [aspectW, aspectH] = ASPECTS[ratio] ?? ASPECTS['9:16']
+  const [aspectW, aspectH] = ratio === 'source' ? nativeAspect : ASPECTS[ratio] ?? ASPECTS['9:16']
   // Height alone can't bound the box: with width:100% and an aspect-ratio, a
   // max-height clamp shortens the element without narrowing it, so the rendered
   // shape stops matching the ratio — a 9:16 preview ends up looking square.
@@ -149,13 +175,24 @@ export function ClipPlayer({
           src={src}
           className={cropStyle ? 'absolute max-w-none' : 'size-full object-cover'}
           style={cropStyle ?? undefined}
+          onLoadedMetadata={event => {
+            const {videoWidth, videoHeight} = event.currentTarget
+            if (videoWidth && videoHeight) setNativeAspect([videoWidth, videoHeight])
+          }}
           onTimeUpdate={onTimeUpdate}
+          onSeeked={onTimeUpdate}
+          onPlay={() => setPlaying(true)}
+          onPause={() => setPlaying(false)}
+          onEnded={() => setPlaying(false)}
           preload="auto"
           playsInline
           controls={nativeControls}
         />
 
         <CaptionOverlay words={words} time={time} style={style} />
+        <div className="ac-video-scrubber" onClick={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}>
+          <input aria-label="Seek video" type="range" min={0} max={duration} step={0.01} value={Math.min(elapsed,duration)} onChange={e => seek(startS + Number(e.target.value))} />
+        </div>
 
         {!playing && (
           <div className="pointer-events-none absolute inset-0 grid place-items-center">
@@ -166,7 +203,7 @@ export function ClipPlayer({
         )}
       </div>
 
-      <div className="mt-3 flex w-full items-center gap-4">
+      <div className="mt-3 flex w-full flex-wrap items-center gap-2">
         <button onClick={toggle} className="btn btn-quiet -ml-1 w-14 justify-start">
           {playing ? 'Pause' : 'Play'}
         </button>
@@ -182,12 +219,8 @@ export function ClipPlayer({
           onToggleMute={() => setMuted((current) => !current)}
         />
 
-        <div className="h-px flex-1 bg-ink-800">
-          <div
-            className="h-px origin-left bg-sodium-500"
-            style={{ transform: `scaleX(${elapsed / duration})` }}
-          />
-        </div>
+        <button type="button" className="btn btn-quiet" title="Back five seconds" onClick={() => seek(time - 5)}>?5s</button>
+        <button type="button" className="btn btn-quiet" title="Forward five seconds" onClick={() => seek(time + 5)}>+5s</button>
         <span className="numeric text-xs text-ink-500">
           {formatTimecode(elapsed)} / {formatTimecode(duration)}
         </span>
@@ -459,7 +492,7 @@ function CaptionOverlay({
   time: number
   style: CaptionStyle | undefined
 }) {
-  if (!style || words.length === 0) return null
+  if (!style || style.key === 'none' || words.length === 0) return null
 
   const groups = groupWords(words, style.preview.maxWords)
   const active = groups.find((group) => time >= group[0].start && time <= group[group.length - 1].end)

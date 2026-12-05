@@ -156,6 +156,10 @@ class LLMProvider(ABC):
 
     # -- shared behaviour --------------------------------------------------
 
+    async def generate_json(self, system: str, user: str, config: DetectionConfig) -> dict:
+        """Return a JSON object through the adapter already configured for this provider."""
+        return extract_json_object(await self._complete(system, user, config))
+
     async def detect_highlights(
         self, window: TranscriptWindow, config: DetectionConfig
     ) -> ClipCandidates:

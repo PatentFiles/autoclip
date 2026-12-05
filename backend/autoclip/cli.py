@@ -408,7 +408,8 @@ def clip(
     provider: str = typer.Option("", "--provider", "-p", help="Override the active provider."),
     model: str = typer.Option("", "--whisper-model", help="Override the Whisper model."),
     max_clips: int = typer.Option(0, "--max-clips", "-n", help="Override the clip count."),
-    style: str = typer.Option("", "--style", "-s", help="Caption style preset."),
+    style: str = typer.Option("", "--style", "-s", help="Caption style preset, or none for a clean export."),
+    visual: bool = typer.Option(False, "--visual", help="Rank scenes and motion locally. Captions default to off."),
     ratio: str = typer.Option("", "--ratio", "-r", help="Output ratio: 9:16, 1:1, or 16:9."),
     diarize: bool = typer.Option(
         False, "--diarize/--no-diarize", help="Label speakers (needs the diarization extra)."
@@ -434,6 +435,9 @@ def clip(
         settings.whisper.model = model
     if max_clips:
         settings.clips.max_clips = max_clips
+    if visual:
+        settings.clips.highlight_mode = "visual"
+        settings.export.caption_style = "none"
     if style:
         settings.export.caption_style = style
     if ratio:
@@ -610,7 +614,7 @@ def update_ytdlp() -> None:
 
     console.print("[cyan]Updating yt-dlp...[/cyan]")
     result = subprocess.run(
-        [sys.executable, "-m", "pip", "install", "--upgrade", "yt-dlp"],
+        [sys.executable, "-m", "pip", "install", "--upgrade", "yt-dlp[default]"],
         capture_output=True,
         text=True,
         check=False,

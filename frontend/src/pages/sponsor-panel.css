@@ -1,0 +1,7 @@
+.sponsor-panel { margin: 12px 0; padding: 12px 14px; border: 1px solid var(--border, #383839); border-radius: 9px; }
+.sponsor-panel summary { cursor: pointer; font-weight: 600; }
+.sponsor-panel[open] > * + * { margin-top: 12px; }
+.sponsor-panel video { display:block; width:min(100%, 520px); max-height:290px; background:#101013; border-radius:6px; }
+.sponsor-panel audio { width:min(100%, 520px); }
+.sponsor-row,.sponsor-scan { display:flex; flex-wrap:wrap; gap:10px 14px; align-items:center; }
+.sponsor-row span,.sponsor-scan small { overflow-wrap:anywhere; }

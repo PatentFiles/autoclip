@@ -1,0 +1,32 @@
+#!/bin/bash
+set -euo pipefail
+export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
+APP="$HOME/Library/Application Support/AutoClip"
+BASE="http://127.0.0.1:8000"
+PY="$APP/venv/bin/python"
+fail() {
+  /usr/bin/osascript -e 'on run argv' -e 'display alert "AutoClip" message (item 1 of argv)' -e 'end run' "$1"
+  exit 1
+}
+if [ ! -x "$PY" ]; then fail "Run Install-AutoClip.command first."; fi
+if curl -fsS --max-time 3 "$BASE/api/health" 2>/dev/null | "$PY" -c 'import json,sys; sys.exit(json.load(sys.stdin).get("edition") != "creator-studio-v8")' 2>/dev/null; then
+  open "$BASE"
+  exit
+fi
+if nc -z 127.0.0.1 8000; then fail "Port 8000 is in use. Close the older AutoClip server or the app using that port and open AutoClip again."; fi
+if [ -n "$("$PY" -m autoclip.desktop_setup local-model)" ] && command -v ollama >/dev/null && ! curl -fsS --max-time 2 http://127.0.0.1:11434/api/tags >/dev/null 2>&1; then
+  nohup ollama serve >>"$APP/ollama.log" 2>&1 &
+fi
+"$APP/venv/bin/autoclip" serve --host 127.0.0.1 --port 8000 --no-open >>"$APP/autoclip.log" 2>&1 &
+server=$!
+trap 'kill "$server" 2>/dev/null || true' EXIT
+for _ in $(seq 1 60); do
+  if curl -fsS --max-time 2 "$BASE/api/health" >/dev/null 2>&1; then
+    open "$BASE"
+    wait "$server"
+    exit
+  fi
+  if ! kill -0 "$server" 2>/dev/null; then break; fi
+  sleep 1
+done
+fail "Startup failed. See ~/Library/Application Support/AutoClip/autoclip.log."

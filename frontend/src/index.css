@@ -3,7 +3,7 @@
 /* --------------------------------------------------------------------------
    AutoClip — screenshot-led clip workspace
 
-   Neutral black surfaces, compact sans-serif type and lime actions continue
+   Neutral black surfaces, compact sans-serif type and orange actions continue
    through the existing import, processing and editor screens. The sodium
    token names remain for compatibility with existing component classes.
    -------------------------------------------------------------------------- */
@@ -49,14 +49,14 @@
   --color-ink-200: #e4e4e7;
   --color-ink-100: #f5f5f5;
 
-  /* Preserve existing token names while adopting the requested lime accent. */
-  --color-sodium-400: #a3e635;
-  --color-sodium-500: #84cc16;
-  --color-sodium-600: #65a30d;
-  --color-sodium-700: #4d7c0f;
+  /* Preserve existing token names while adopting the workspace orange accent. */
+  --color-sodium-400: #ffa56c;
+  --color-sodium-500: #ff8846;
+  --color-sodium-600: #e66c26;
+  --color-sodium-700: #a44c21;
 
   /* Two functional hues, deliberately desaturated so the accent stays loudest. */
-  --color-signal-good: oklch(0.735 0.108 158);
+  --color-signal-good: #efad81;
   --color-signal-bad: oklch(0.635 0.158 28);
 
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
@@ -156,6 +156,7 @@
     font-size: 0.8125rem;
     letter-spacing: 0.01em;
     padding: 0.5rem 1rem;
+    border-radius: 6px;
     transition:
       background-color 180ms var(--ease-out-quart),
       color 180ms var(--ease-out-quart),

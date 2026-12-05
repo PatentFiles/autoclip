@@ -131,7 +131,7 @@ class Transcript:
 
     def slice(self, first_word: int, last_word: int) -> list[Word]:
         """Return words in an inclusive index range."""
-        if not self.words:
+        if not self.words or last_word < first_word:
             return []
         first = max(0, min(first_word, len(self.words) - 1))
         last = max(first, min(last_word, len(self.words) - 1))

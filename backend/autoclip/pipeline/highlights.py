@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Callable
+from dataclasses import replace
 
 from ..db.models import Clip, new_id
 from ..providers import ClipCandidate, DetectionConfig, LLMProvider, TranscriptWindow
@@ -45,6 +46,7 @@ def build_windows(
     *,
     window_s: float = WINDOW_S,
     overlap_s: float = OVERLAP_S,
+    max_words: int | None = None,
 ) -> list[TranscriptWindow]:
     """Split a transcript into overlapping windows.
 
@@ -65,7 +67,9 @@ def build_windows(
         window_end_time = window_start_time + window_s
 
         last = cursor
-        while last + 1 < total_words and transcript.words[last + 1].end <= window_end_time:
+        while (last + 1 < total_words
+               and transcript.words[last + 1].end <= window_end_time
+               and (max_words is None or last - cursor + 1 < max_words)):
             last += 1
 
         windows.append(_make_window(transcript, cursor, last))
@@ -129,15 +133,22 @@ async def detect(
     on_progress: Callable[[float], None] | None = None,
 ) -> list[Clip]:
     """Run detection across the whole transcript and return ranked clips."""
-    windows = build_windows(transcript)
+    # Local models need a bounded prompt plus room to generate structured output.
+    windows = (build_windows(transcript, window_s=min(120.0, config.max_duration_s + 30.0),
+                             overlap_s=min(20.0, config.max_duration_s / 2), max_words=300)
+               if provider.name == "ollama" else build_windows(transcript))
     if not windows:
         raise HighlightError("The transcript is empty, so there is nothing to clip.")
+
+    if provider.name == "ollama" and config.prompt_version == "highlight_v1":
+        config = replace(config, prompt_version="highlight_local_v1")
 
     log.info("Detecting highlights across %d window(s) with %s.", len(windows), provider.name)
 
     concurrency = LOCAL_CONCURRENCY if provider.name == "ollama" else HOSTED_CONCURRENCY
     semaphore = asyncio.Semaphore(concurrency)
     completed = 0
+    errors: list[str] = []
     lock = asyncio.Lock()
 
     async def run_window(window: TranscriptWindow) -> list[ClipCandidate]:
@@ -154,6 +165,7 @@ async def detect(
                     window.last_word,
                     exc,
                 )
+                errors.append(str(exc))
                 candidates = []
             async with lock:
                 completed += 1
@@ -163,6 +175,9 @@ async def detect(
 
     results = await asyncio.gather(*(run_window(w) for w in windows))
     candidates = [c for group in results for c in group]
+
+    if not candidates and errors:
+        raise HighlightError(f"Highlight analysis failed in {len(errors)} of {len(windows)} windows: {errors[0]}")
 
     if not candidates:
         raise HighlightError(

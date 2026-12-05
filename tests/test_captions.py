@@ -81,9 +81,10 @@ class TestColour:
 
 
 class TestPresets:
-    def test_all_four_presets_exist(self) -> None:
+    def test_presets_and_off_exist(self) -> None:
         assert set(captions.PRESETS) == {
             "bold_pop",
+            "none",
             "karaoke_fill",
             "clean_lower",
             "boxed",
@@ -109,6 +110,9 @@ class TestAssGeneration:
     def test_every_preset_produces_events(self, key: str, words: list[Word]) -> None:
         subs = captions.build_ass(words, captions.get_style(key), width=1080, height=1920)
 
+        if key == "none":
+            assert not subs.events
+            return
         assert len(subs.events) > 0
         assert captions.STYLE_NAME in subs.styles
 

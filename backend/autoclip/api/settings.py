@@ -79,6 +79,13 @@ async def put_settings(payload: SettingsIn) -> SettingsOut:
             status_code=400, detail="Minimum clip length must be below the maximum."
         )
 
+    # An older invalid target must not prevent opening Settings to correct it.
+    export_changes = updates.get("export", {})
+    if "loudness_lufs" in export_changes and not -70 <= settings.export.loudness_lufs <= -5:
+        raise HTTPException(
+            status_code=400, detail="Choose a loudness target between -70 and -5 LUFS."
+        )
+
     config.save(settings)
     return _settings_out(settings)
 
@@ -114,7 +121,9 @@ async def providers_status() -> list[ProviderStatusOut]:
         )
         try:
             provider = build_provider(name, settings)
-            status: ProviderStatus = await provider.health_check()
+            status: ProviderStatus = await asyncio.wait_for(provider.health_check(), timeout=12)
+        except TimeoutError:
+            status = ProviderStatus(name=name, available=False, detail="Connection check timed out. Try again.")
         except Exception as exc:
             status = ProviderStatus(name=name, available=False, detail=str(exc)[:200])
 

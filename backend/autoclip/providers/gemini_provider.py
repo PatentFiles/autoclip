@@ -9,12 +9,12 @@ from .base import DetectionConfig, LLMProvider, ProviderError, ProviderStatus
 
 log = logging.getLogger(__name__)
 
-DEFAULT_MODEL = "gemini-2.0-flash"
+DEFAULT_MODEL = "gemini-3.5-flash-lite"
 
 SUGGESTED_MODELS = [
-    "gemini-2.0-flash",
-    "gemini-2.0-pro",
-    "gemini-1.5-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-3.6-flash",
+    "gemini-3.5-flash",
 ]
 
 
@@ -76,9 +76,14 @@ class GeminiProvider(LLMProvider):
         try:
             client = self._client()
             models = await asyncio.to_thread(lambda: list(client.models.list()))
-            names = sorted(
-                m.name.removeprefix("models/") for m in models if getattr(m, "name", None)
-            )[:50]
+            names = sorted(m.name.removeprefix("models/") for m in models if getattr(m, "name", None))
+            if self.model.removeprefix("models/") not in names:
+                # A configured alias can resolve even when omitted from the catalogue.
+                try:
+                    await asyncio.to_thread(client.models.get, model=self.model)
+                except Exception:
+                    return ProviderStatus(name=self.name, available=False, detail=f"Choose a model available to this key. Current: {self.model}", models=names)
+            names = names[:100]
         except Exception as exc:
             return ProviderStatus(name=self.name, available=False, detail=str(exc)[:200])
         return ProviderStatus(

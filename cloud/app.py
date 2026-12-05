@@ -1,0 +1,258 @@
+"""Standalone hosted API for the Bolt frontend. Never import the desktop server."""
+
+import json
+import os
+from datetime import UTC, datetime
+from pathlib import PurePath
+from uuid import UUID, uuid4
+
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel, Field, SecretStr
+
+from . import billing, gateway, store
+from .core import CAPS, PRODUCTS, SECRET_ENV, Order, envelope, live_tier, quote, rate_configured
+
+app = FastAPI(title="AutoClip Cloud", version="1.0")
+if os.getenv("WEB_ORIGIN"):
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=[os.environ["WEB_ORIGIN"].rstrip("/")],
+        allow_methods=["GET", "POST", "PUT", "DELETE"],
+        allow_headers=["Authorization", "Content-Type"],
+    )
+bearer = HTTPBearer()
+
+
+def user(token: HTTPAuthorizationCredentials = Depends(bearer)):
+    return UUID(gateway.identity(token.credentials))
+
+
+@app.exception_handler(RequestValidationError)
+def invalid(_request, error):
+    # FastAPI's default error detail includes the submitted value, including invalid secrets.
+    return JSONResponse(
+        status_code=422, content={"detail": "; ".join(str(e["msg"])[:140] for e in error.errors())}
+    )
+
+
+def available(name, funding):
+    cap = CAPS[name]
+    if not cap.configured():
+        return False
+    if funding == "byok":
+        return cap.provider != "runpod" and bool(os.getenv("CREDENTIAL_KEK"))
+    return bool(os.getenv(SECRET_ENV[cap.provider])) and rate_configured(name)
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok", "service": "autoclip-cloud"}
+
+
+@app.get("/v1/account")
+def get_account(uid: UUID = Depends(user)):
+    with store.connection() as db:
+        row = store.account(db, uid)
+        keys = db.execute(
+            "select provider from autoclip_private.credentials where user_id=%s", (uid,)
+        ).fetchall()
+    return {
+        "user_id": uid,
+        "tier": live_tier(row, datetime.now(UTC)),
+        "paid_until": row["paid_until"],
+        "credits_available": row["credits_available"],
+        "credits_reserved": row["credits_reserved"],
+        "credit_debt": row["credit_debt"],
+        "offers": [
+            {
+                "id": p,
+                "credits": int(os.getenv("GRANT_" + p.upper()) or 0),
+                **(
+                    {
+                        "storage_gib": int(
+                            os.getenv(p.upper() + "_STORAGE_GIB", "10" if p == "regular" else "50")
+                        ),
+                        "parallel": int(
+                            os.getenv(p.upper() + "_PARALLEL", "2" if p == "regular" else "8")
+                        ),
+                    }
+                    if p != "topup"
+                    else {}
+                ),
+            }
+            for p in PRODUCTS
+        ],
+        "providers": [k["provider"] for k in keys],
+        "capabilities": [
+            {
+                "id": name,
+                "provider": c.provider,
+                "company": available(name, "company"),
+                "byok": available(name, "byok"),
+                "input": c.input,
+                "min_seconds": c.minimum,
+                "max_seconds": c.maximum,
+            }
+            for name, c in CAPS.items()
+        ],
+        "checkout_options": [p for p in PRODUCTS if billing.enabled(p)],
+        "has_billing_account": bool(row["stripe_customer"]),
+    }
+
+
+class Key(BaseModel):
+    api_key: SecretStr = Field(min_length=8, max_length=4096)
+
+
+@app.put("/v1/keys/{provider}")
+def save_key(provider: str, data: Key, uid: UUID = Depends(user)):
+    if provider not in SECRET_ENV or provider == "runpod":
+        raise HTTPException(404, "Unsupported provider.")
+    if not os.getenv("CREDENTIAL_KEK"):
+        raise HTTPException(503, "Credential storage is not configured.")
+    secret = data.api_key.get_secret_value().strip()
+    if (
+        len(secret) < 8
+        or not secret.isascii()
+        or any(ch.isspace() or not ch.isprintable() for ch in secret)
+    ):
+        raise HTTPException(422, "Enter a valid provider API key.")
+    with store.connection() as db:
+        store.require_plan(store.account(db, uid, True))
+        blob = envelope(uid, provider, raw=secret)
+        db.execute(
+            """insert into autoclip_private.credentials(user_id,provider,ciphertext) values(%s,%s,%s)
+                      on conflict(user_id,provider) do update set ciphertext=excluded.ciphertext""",
+            (uid, provider, blob),
+        )
+    return {"provider": provider, "saved": True}
+
+
+@app.delete("/v1/keys/{provider}")
+def delete_key(provider: str, uid: UUID = Depends(user)):
+    with store.connection() as db:
+        db.execute(
+            "delete from autoclip_private.credentials where user_id=%s and provider=%s",
+            (uid, provider),
+        )
+    return {"provider": provider, "saved": False}
+
+
+class Product(BaseModel):
+    product: str
+    request_id: UUID
+
+
+@app.post("/v1/checkout")
+def checkout(data: Product, uid: UUID = Depends(user)):
+    with store.connection() as db:
+        return billing.checkout(db, uid, data.product, data.request_id)
+
+
+@app.post("/v1/billing/portal")
+def portal(uid: UUID = Depends(user)):
+    with store.connection() as db:
+        return billing.portal(db, uid)
+
+
+@app.post("/v1/billing/webhook")
+async def webhook(request: Request):
+    raw = await request.body()
+    billing.verify_signature(raw, request.headers.get("Stripe-Signature", ""))
+    event = json.loads(raw)
+    with store.connection() as db:
+        billing.recognize(db, event)
+    return {"received": True}
+
+
+class Upload(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+
+
+@app.post("/v1/uploads")
+def upload(data: Upload, uid: UUID = Depends(user)):
+    ext = PurePath(data.name).suffix.lower()
+    if ext not in (
+        ".mp4",
+        ".mov",
+        ".mkv",
+        ".webm",
+        ".m4a",
+        ".mp3",
+        ".wav",
+        ".aac",
+        ".flac",
+        ".aiff",
+    ):
+        raise HTTPException(422, "Unsupported media extension.")
+    path = f"{uid}/uploads/{uuid4()}{ext}"
+    with store.connection() as db:
+        row = store.account(db, uid, True)
+        tier = store.require_plan(row)
+        # Signed upload URLs allow files up to the bucket ceiling. Reserve the entire ceiling
+        # for each outstanding URL until it is consumed or expires, independent of client metadata.
+        db.execute(
+            "delete from autoclip_private.upload_tickets where user_id=%s and expires_at<=now()",
+            (uid,),
+        )
+        store.storage_capacity(db, uid, tier, 2**30)
+        _, token = gateway.signed(path, upload=True)
+        db.execute(
+            """insert into autoclip_private.upload_tickets values(%s,%s,now()+interval '2 hours 5 minutes')""",
+            (path, uid),
+        )
+    return {"bucket": "autoclip-media", "path": path, "token": token}
+
+
+@app.post("/v1/quote")
+def quote_job(data: Order, uid: UUID = Depends(user)):
+    if not available(data.capability, data.funding):
+        raise HTTPException(409, "Configure this provider and pricing first.")
+    mix = None
+    if data.production_preset_id:
+        from .production import snapshot
+
+        with store.connection() as db:
+            store.require_plan(store.account(db, uid))
+            mix = snapshot(db, uid, data.production_preset_id)
+    return {"credits": quote(data, mix)}
+
+
+@app.post("/v1/jobs", status_code=202)
+def create_job(data: Order, uid: UUID = Depends(user)):
+    with store.connection() as db:
+        return store.public_job(
+            store.reserve(db, uid, data, available(data.capability, data.funding))
+        )
+
+
+@app.get("/v1/jobs")
+def jobs(uid: UUID = Depends(user)):
+    with store.connection() as db:
+        return [
+            store.public_job(r)
+            for r in db.execute(
+                "select * from public.autoclip_jobs where user_id=%s order by created_at desc limit 100",
+                (uid,),
+            )
+        ]
+
+
+@app.get("/v1/jobs/{jid}")
+def job(jid: UUID, uid: UUID = Depends(user)):
+    with store.connection() as db:
+        row = db.execute(
+            "select * from public.autoclip_jobs where id=%s and user_id=%s", (jid, uid)
+        ).fetchone()
+    if not row:
+        raise HTTPException(404, "Job not found.")
+    return store.public_job(row)
+
+
+from .production import build_router
+
+app.include_router(build_router(user))

@@ -48,3 +48,9 @@ desktop.ini
 .env
 .env.*
 !.env.example
+
+# Local release files and private OAuth setup.
+packaging/payload.zip
+frontend/tsconfig.tsbuildinfo
+backend/autoclip/assets/google-desktop.json
+client_secret_*.apps.googleusercontent.com.json

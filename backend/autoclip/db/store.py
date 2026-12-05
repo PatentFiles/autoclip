@@ -244,8 +244,8 @@ def replace_clips(job_id: str, clips: list[Clip]) -> list[Clip]:
         conn.executemany(
             """
             INSERT INTO clips (id, job_id, rank, start_s, end_s, start_word, end_word,
-                               title, hook, score, reason, status, user_trimmed, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                               title, hook, score, reason, status, user_trimmed, created_at, watermark)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             [
                 (
@@ -263,6 +263,7 @@ def replace_clips(job_id: str, clips: list[Clip]) -> list[Clip]:
                     c.status,
                     int(c.user_trimmed),
                     c.created_at,
+                    c.watermark,
                 )
                 for c in clips
             ],
@@ -294,6 +295,7 @@ def update_clip(
     title: str | None = None,
     status: ClipStatus | None = None,
     user_trimmed: bool | None = None,
+    watermark: str | None = None,
 ) -> None:
     fields: dict[str, Any] = {}
     for name, value in (
@@ -302,6 +304,7 @@ def update_clip(
         ("start_word", start_word),
         ("end_word", end_word),
         ("title", title),
+        ("watermark", watermark),
         ("status", status),
     ):
         if value is not None:
@@ -363,8 +366,8 @@ def create_export(export: Export) -> Export:
     with connection() as conn:
         conn.execute(
             """
-            INSERT INTO exports (id, clip_id, path, ratio, style, size_bytes, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO exports (id, clip_id, path, ratio, style, size_bytes, created_at, base_export_id, intro_name, watermark)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 export.id,
@@ -374,6 +377,9 @@ def create_export(export: Export) -> Export:
                 export.style,
                 export.size_bytes,
                 export.created_at,
+                export.base_export_id,
+                export.intro_name,
+                export.watermark,
             ),
         )
     return export

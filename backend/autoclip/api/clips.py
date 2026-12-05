@@ -6,18 +6,21 @@ import asyncio
 import logging
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import FileResponse
 
 from .. import paths
 from ..config import load as load_settings
-from ..db import store
+from ..db import connection, store
 from ..db.models import Export, new_id
 from ..pipeline import captions as captions_module
 from ..pipeline import export as export_module
+from ..pipeline import ffmpeg, sponsorship
 from ..pipeline.reframe.croppath import CropPath, centre_crop
 from ..pipeline.runner import JobWorkspace
 from ..pipeline.transcript import Transcript, Word
+from .posters import router as previews_router
+from .media_art import router as artwork_router
 from .schemas import (
     CaptionPatchIn,
     CaptionStyleOut,
@@ -31,6 +34,8 @@ from .schemas import (
 log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api", tags=["clips"])
+router.include_router(artwork_router)
+router.include_router(previews_router)
 
 
 def _clip_out(clip) -> ClipOut:
@@ -45,6 +50,23 @@ async def list_clips_for_job(job_id: str) -> list[ClipOut]:
         raise HTTPException(status_code=404, detail="Job not found.")
     clips = await asyncio.to_thread(store.list_clips, job_id)
     return [await asyncio.to_thread(_clip_out, clip) for clip in clips]
+
+
+@router.get("/library/clips")
+def library_clips(q: str = Query(default="", max_length=250), offset: int = Query(default=0, ge=0)):
+    """Read one shelf of previews without loading every project and export into the browser."""
+    joined = """ FROM clips c JOIN jobs j ON j.id=c.job_id JOIN sources s ON s.id=j.source_id
+        LEFT JOIN archived_jobs a ON a.job_id=j.id
+        WHERE j.status='done' AND a.job_id IS NULL AND c.status!='discarded'
+          AND (instr(lower(c.title),lower(?))>0 OR instr(lower(s.title),lower(?))>0)"""
+    with connection() as db:
+        total = db.execute("SELECT count(*)" + joined, (q, q)).fetchone()[0]
+        rows = db.execute("""SELECT c.id,c.job_id,c.title,s.title AS project,s.has_video,
+            c.end_s-c.start_s AS duration,
+            (SELECT e.id FROM exports e WHERE e.clip_id=c.id AND e.base_export_id IS NULL
+             ORDER BY e.created_at DESC,e.rowid DESC LIMIT 1) AS export_id"""
+            + joined + " ORDER BY j.created_at DESC,j.id,c.rank,c.id LIMIT 48 OFFSET ?", (q,q,offset))
+        return {"items":[dict(r) for r in rows],"total":total}
 
 
 @router.get("/clips/{clip_id}", response_model=ClipOut)
@@ -88,7 +110,17 @@ async def clip_crop_path(clip_id: str) -> dict:
     if clip is None:
         raise HTTPException(status_code=404, detail="Clip not found.")
 
-    cached = JobWorkspace(clip.job_id).crop_path(clip.id)
+    workspace = JobWorkspace(clip.job_id)
+    if clip.user_trimmed:
+        job = await asyncio.to_thread(store.get_job, clip.job_id)
+        if job and await asyncio.to_thread(sponsorship.read_ranges, job.source_id):
+            source = await asyncio.to_thread(store.get_source, job.source_id)
+            if source:
+                edit = await asyncio.to_thread(store.get_clip_edit, clip.id)
+                ratio = edit.ratio if edit else job.settings.get("export", {}).get("ratio", "9:16")
+                path = await asyncio.to_thread(_crop_path_for, workspace, clip, source, ratio)
+                return path.to_dict()
+    cached = workspace.crop_path(clip.id)
     if not cached.exists():
         # Audio-only sources and pre-reframe jobs legitimately have none; the
         # client falls back to a centre crop.
@@ -117,9 +149,18 @@ async def patch_clip(clip_id: str, payload: ClipPatchIn) -> ClipOut:
     start_word = end_word = None
 
     if trimmed:
+        job = await asyncio.to_thread(store.get_job, clip.job_id)
+        if job:
+            protected = await asyncio.to_thread(sponsorship.read_ranges, job.source_id)
+            full = sponsorship.expanded(start_s, end_s, protected)
+            if full != (start_s, end_s):
+                raise HTTPException(422, detail=(
+                    f"This trim cuts a protected sponsor read. Include {full[0]:.3f}–{full[1]:.3f} "
+                    "seconds or move the clip entirely outside the read."
+                ))
         transcript = await asyncio.to_thread(_load_transcript, clip.job_id)
         first, last = transcript.indices_in_range(start_s, end_s)
-        start_word, end_word = first, max(first, last - 1)
+        start_word, end_word = first, last - 1
 
     await asyncio.to_thread(
         store.update_clip,
@@ -129,6 +170,7 @@ async def patch_clip(clip_id: str, payload: ClipPatchIn) -> ClipOut:
         start_word=start_word,
         end_word=end_word,
         title=payload.title,
+        watermark=" ".join(payload.watermark.split()) if payload.watermark is not None else None,
         status=payload.status,
         user_trimmed=True if trimmed else None,
     )
@@ -199,15 +241,18 @@ async def export_clip(clip_id: str, payload: ExportRequestIn) -> ExportOut:
     destination = (
         paths.exports_dir()
         / clip.job_id
-        / export_module.output_filename(clip.title or f"clip-{clip.rank}", payload.ratio)
+        / (new_id() + "-" + export_module.output_filename(clip.title or f"clip-{clip.rank}", payload.ratio))
     )
 
     request = export_module.ExportRequest(
         source=Path(source.path),
+        has_audio=source.has_audio,
+        has_video=source.has_video,
         destination=destination,
         start_s=clip.start_s,
         end_s=clip.end_s,
         crop_path=crop_path,
+        watermark=clip.watermark,
         words=words,
         style=style,
         ratio=payload.ratio,
@@ -229,6 +274,7 @@ async def export_clip(clip_id: str, payload: ExportRequestIn) -> ExportOut:
         path=str(destination),
         ratio=payload.ratio,
         style=style.key,
+        watermark=clip.watermark,
         size_bytes=destination.stat().st_size,
     )
     await asyncio.to_thread(store.create_export, record)
@@ -247,7 +293,12 @@ async def download_export(export_id: str) -> FileResponse:
     if not path.exists():
         raise HTTPException(status_code=410, detail="The exported file has been moved or deleted.")
 
-    return FileResponse(path, media_type="video/mp4", filename=path.name)
+    clip = await asyncio.to_thread(store.get_clip, record.clip_id)
+    from .batches import safe_name
+    filename = safe_name(clip.title) + ("-intro" if record.base_export_id else "") + ".mp4" if clip else path.name
+    from .podcast_brand import branded_export
+    path = await asyncio.to_thread(branded_export, record)
+    return FileResponse(path, media_type="video/mp4", filename=filename)
 
 
 @router.get("/jobs/{job_id}/media")
@@ -312,14 +363,22 @@ def _crop_path_for(workspace: JobWorkspace, clip, source, ratio: str) -> CropPat
     A re-export at a different ratio can't reuse a path computed for the
     original one, so the geometry is recomputed rather than stretched.
     """
+    sponsor_frame = sponsorship.framed_read(source, clip, sponsorship.read_ranges(source.id))
+    if sponsor_frame is not None:
+        return sponsor_frame
     cached = workspace.crop_path(clip.id)
-    if cached.exists() and ratio == "9:16":
-        return CropPath.load(cached)
+    if ratio != "source" and cached.exists() and not clip.user_trimmed:
+        job = store.get_job(clip.job_id)
+        original_ratio = job.settings.get("export", {}).get("ratio", "9:16") if job else "9:16"
+        if ratio == original_ratio:
+            return CropPath.load(cached)
 
-    aspect = {"9:16": (9, 16), "1:1": (1, 1), "16:9": (16, 9)}[ratio]
+    info = ffmpeg.probe(Path(source.path)) if source.has_video else None
+    width, height = (info.width or 1920, info.height or 1080) if info else (1920, 1080)
+    aspect = {"source": (width, height), "9:16": (9, 16), "1:1": (1, 1), "16:9": (16, 9)}[ratio]
     return centre_crop(
-        source.width or 1920,
-        source.height or 1080,
+        width,
+        height,
         clip.end_s - clip.start_s,
         aspect_w=aspect[0],
         aspect_h=aspect[1],

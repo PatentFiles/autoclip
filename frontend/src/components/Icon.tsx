@@ -1,6 +1,21 @@
 import type { ReactNode, SVGProps } from 'react'
 
 const paths: Record<string, ReactNode> = {
+  campaign: <><path d="M3 9v6h4l9 4V5L7 9H3Zm4 6 1 5h3l-2-4M20 8l1-1m-1 5h2m-2 4 1 1" /></>,
+  signIn: <><path d="M14 4h5a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-5M3 12h12m-5-5 5 5-5 5" /></>,
+  plans: <><rect x="3" y="5" width="18" height="14" rx="3" /><path d="M3 10h18M7 15h4" /></>,
+  dropbox: <><path d="m2 7 5-3 5 3-5 3zm10 0 5-3 5 3-5 3zM2 13l5-3 5 3-5 3zm10 0 5-3 5 3-5 3zm-5 4 5 3 5-3" /></>,
+  clapper: <><path d="M3 10h18v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 10l-.6-4 17.8-3 .8 4.2zM6 5l3 3m3-4 3 3" /><path d="m10 13 5 3-5 3z" /></>,
+  createFilm: <><rect x="3" y="4" width="18" height="16" rx="3" /><path d="M3 9h18M7 4v5m5-5v5m5-5v5m-5 3v5m-2.5-2.5h5" /></>,
+  folder: <path d="M3 8V6a2 2 0 0 1 2-2h5l2.5 3H19a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zm0 1h18" />,
+  libraryFilm: <><rect x="7" y="7" width="14" height="13" rx="2" /><path d="M17 4H5a2 2 0 0 0-2 2v10m9-6 5 3.5-5 3z" /></>,
+  send: <><path d="m3 11 18-8-6.5 18-3.2-7-8.3-3zm8.3 3L21 3" /></>,
+  profiles: <><circle cx="9" cy="8" r="3" /><path d="M3 20v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6m1.5 2a5 5 0 0 1 3.5 5v2" /></>,
+  drive: <><path d="m8.5 3 7 0L22 15.2 18.5 21h-13L2 15.2zM8.5 3l10 18M2 15.2h20M15.5 3l-10 18" /></>,
+  gear: <><path d="m10 3-.6 2.6-2 .9-2.2-.8-2 3.5L5 11v2l-1.8 1.8 2 3.5 2.2-.8 2 .9.6 2.6h4l.6-2.6 2-.9 2.2.8 2-3.5L19 13v-2l1.8-1.8-2-3.5-2.2.8-2-.9L14 3z" /><circle cx="12" cy="12" r="3" /></>,
+  youtube: <><rect x="2" y="5" width="20" height="14" rx="4" /><path d="m10 9 5 3-5 3z" /></>,
+  arrowRight: <path d="M4 12h15m-6-6 6 6-6 6" />,
+  fileVideo: <><path d="M5 3h9l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1zM14 3v6h5" /><path d="m9 12 5 3-5 3z" /></>,
   panel: <><rect x="4" y="4" width="16" height="16" rx="2" /><path d="M9 4v16m4-11 3 3-3 3" /></>,
   grid: <><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></>,
   film: <><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M7 3v18M17 3v18M3 8h4m-4 8h4M17 8h4m-4 8h4M7 12h10" /></>,

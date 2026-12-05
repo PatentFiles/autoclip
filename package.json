@@ -2,12 +2,16 @@
   "name": "autoclip-workspace",
   "version": "0.1.0",
   "private": true,
-  "workspaces": ["frontend"],
+  "workspaces": [
+    "frontend"
+  ],
   "scripts": {
     "dev": "npm run dev --workspace autoclip-frontend",
     "dev:host": "npm run dev --workspace autoclip-frontend -- --host 0.0.0.0",
     "build": "npm run build --workspace autoclip-frontend",
     "build:preview": "npm run build:preview --workspace autoclip-frontend",
-    "typecheck": "npm run typecheck --workspace autoclip-frontend"
+    "typecheck": "npm run typecheck --workspace autoclip-frontend",
+    "dev:cloud": "npm --workspace autoclip-frontend run dev -- --mode cloud --host 0.0.0.0",
+    "build:cloud": "npm --workspace autoclip-frontend run build:cloud"
   }
 }

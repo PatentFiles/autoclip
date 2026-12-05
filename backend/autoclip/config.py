@@ -66,6 +66,7 @@ class WhisperSettings(BaseModel):
 
 
 class ClipSettings(BaseModel):
+    highlight_mode: Literal["speech", "visual"] = "speech"
     min_duration_s: float = 20.0
     max_duration_s: float = 90.0
     max_clips: int = 10
@@ -85,8 +86,9 @@ class IngestSettings(BaseModel):
 class ExportSettings(BaseModel):
     ratio: Literal["9:16", "1:1", "16:9"] = "9:16"
     caption_style: str = "bold_pop"
-    #: Integrated loudness target in LUFS. -14 is the de-facto platform standard.
+    #: Project delivery targets, applied at render time.
     loudness_lufs: float = -14.0
+    two_pass_loudness: bool = False
     #: Use h264_nvenc when the hardware supports it. Falls back to libx264.
     prefer_hardware_encoder: bool = True
     crf: int = 18
@@ -97,13 +99,13 @@ class ExportSettings(BaseModel):
 class Settings(BaseModel):
     """Top-level persisted settings."""
 
-    active_provider: ProviderName = "anthropic"
+    active_provider: ProviderName = "ollama"
     providers: dict[str, ProviderSettings] = Field(
         default_factory=lambda: {
-            "anthropic": ProviderSettings(model="claude-sonnet-5"),
-            "openai": ProviderSettings(model="gpt-4o"),
-            "gemini": ProviderSettings(model="gemini-2.0-flash"),
-            "ollama": ProviderSettings(model="", base_url="http://localhost:11434"),
+            "anthropic": ProviderSettings(model="claude-sonnet-5-5"),
+            "openai": ProviderSettings(model="gpt-5.4-mini"),
+            "gemini": ProviderSettings(model="gemini-3.5-flash-lite"),
+            "ollama": ProviderSettings(model="qwen3:4b-instruct-2507-q4_K_M", base_url="http://localhost:11434"),
         }
     )
     whisper: WhisperSettings = Field(default_factory=WhisperSettings)
@@ -125,6 +127,15 @@ class Settings(BaseModel):
         """Return settings for ``name``, defaulting to the active provider."""
         key = name or self.active_provider
         return self.providers.setdefault(key, ProviderSettings())
+
+
+def settings_for_job(snapshot: dict[str, Any], current: Settings | None = None) -> Settings:
+    """Restore job-specific settings while reading credentials from this installation."""
+    current = current or load()
+    validated = Settings.model_validate({**current.model_dump(), **snapshot})
+    # Copy public fields into the credential-bearing object. Private keyring fallback
+    # values must never enter a job record, even on machines without a keychain.
+    return current.model_copy(update={k: getattr(validated, k) for k in Settings.model_fields})
 
 
 def load() -> Settings:

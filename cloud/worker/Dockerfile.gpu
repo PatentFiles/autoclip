@@ -1,0 +1,13 @@
+FROM python:3.11-slim-bookworm
+ARG COMFY_REV=5df1b045e7283696b4e1072792fd84e5a5e2e16a
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates ffmpeg libgl1 libglib2.0-0 libgomp1 fonts-dejavu-core && rm -rf /var/lib/apt/lists/*
+# Linux CUDA wheels supply their user-space runtime. The worker host supplies the driver.
+RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cu128 torch==2.8.0 torchvision==0.23.0 torchaudio==2.8.0
+RUN git init /opt/ComfyUI && git -C /opt/ComfyUI remote add origin https://github.com/Comfy-Org/ComfyUI.git && git -C /opt/ComfyUI fetch --depth=1 origin "${COMFY_REV}" && git -C /opt/ComfyUI checkout --detach FETCH_HEAD && test "$(git -C /opt/ComfyUI rev-parse HEAD)" = "${COMFY_REV}" && rm -rf /opt/ComfyUI/.git
+WORKDIR /opt/autoclip
+COPY pyproject.toml README.md LICENSE ./
+COPY backend/autoclip ./backend/autoclip
+COPY cloud/worker/handler.py cloud/worker/wan.py cloud/worker/production.py ./
+RUN pip install --no-cache-dir . runpod==1.7.13 -r /opt/ComfyUI/requirements.txt && python -c "import torch; from autoclip.pipeline import cinema_models, cinema_motion, music_diffusion; assert torch.version.cuda == '12.8'"
+ENV WAN_MODELS_DIR=/runpod-volume/autoclip/models WAN_COMFY_HOME=/opt/ComfyUI PYTHONUNBUFFERED=1
+CMD ["python","/opt/autoclip/handler.py"]

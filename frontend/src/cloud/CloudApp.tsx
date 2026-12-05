@@ -1,0 +1,457 @@
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import type { Session } from '@supabase/supabase-js'
+import { Icon } from '../components/Icon'
+import { Upcoming } from '../components/Upcoming'
+import {
+  auth,
+  call,
+  configured,
+  providers,
+  stripeRedirect,
+  type Account,
+} from './client'
+import { CloudCreate, CloudJobs } from './CloudJobs'
+import './navigation.css'
+import './cloud.css'
+
+type Page = 'create' | 'jobs' | 'billing' | 'keys'
+const pages: Record<Page, [string, string]> = {
+  create: ['createFilm', 'Create'],
+  jobs: ['libraryFilm', 'My jobs'],
+  billing: ['plans', 'Plan & credits'],
+  keys: ['link', 'API keys'],
+}
+const selectedPage = (): Page => {
+  const p = location.hash.slice(1)
+  return Object.hasOwn(pages, p) ? (p as Page) : 'create'
+}
+const message = (err: unknown) =>
+  err instanceof Error ? err.message : String(err)
+
+function SignIn() {
+  const [email, setEmail] = useState(''),
+    [notice, setNotice] = useState(''),
+    [sending, setSending] = useState(false)
+  const [signup, setSignup] = useState(false)
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    if (!auth || sending) return
+    setSending(true)
+    setNotice('')
+    try {
+      const { error } = await auth.auth.signInWithOtp({
+        email: email.trim(),
+        options: {
+          shouldCreateUser: signup,
+          emailRedirectTo: location.origin + location.pathname,
+        },
+      })
+      if (error) throw error
+      setNotice('Check your email and open the sign-in link in this browser.')
+    } catch (e) {
+      setNotice(message(e))
+    } finally {
+      setSending(false)
+    }
+  }
+  async function google() {
+    if (!auth || sending) return
+    setSending(true)
+    setNotice('')
+    try {
+      const { error } = await auth.auth.signInWithOAuth({
+        provider: 'google',
+        options: { redirectTo: location.origin + location.pathname },
+      })
+      if (error) throw error
+    } catch (err) {
+      setNotice(message(err))
+      setSending(false)
+    }
+  }
+  return (
+    <section className="wc-form">
+      <h1>{signup ? 'Create your account' : 'Sign in'}</h1>
+      <p>Get a secure link by email to open your AutoClip workspace.</p>
+      <form onSubmit={submit}>
+        <label>
+          Email address
+          <input
+            type="email"
+            autoComplete="email"
+            required
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+          />
+        </label>
+        <button className="wc-primary" disabled={sending}>
+          {sending ? 'Sending…' : 'Email me a link'}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setSignup(!signup)
+            setNotice('')
+          }}
+        >
+          {signup ? 'Use an existing account' : 'Create an account'}
+        </button>
+      </form>
+      {import.meta.env.VITE_GOOGLE_SIGN_IN === 'true' && (
+        <button type="button" disabled={sending} onClick={() => void google()}>
+          Continue with Google
+        </button>
+      )}
+      {notice && <p role="status">{notice}</p>}
+    </section>
+  )
+}
+
+function Billing({ session, account }: { session: Session; account: Account }) {
+  const [busy, setBusy] = useState(''),
+    [error, setError] = useState('')
+  const requestIds = useRef<Record<string, string>>({})
+  async function checkout(product: string) {
+    if (busy) return
+    setBusy(product)
+    setError('')
+    try {
+      const portal = product === 'portal'
+      const answer = await call<{ url: string }>(
+        session,
+        portal ? '/v1/billing/portal' : '/v1/checkout',
+        'POST',
+        portal
+          ? {}
+          : {
+              product,
+              request_id: (requestIds.current[product] ??= crypto.randomUUID()),
+            },
+      )
+      stripeRedirect(answer.url)
+    } catch (err) {
+      setError(message(err))
+    } finally {
+      setBusy('')
+    }
+  }
+  return (
+    <>
+      <h1>Plan &amp; credits</h1>
+      <div className="wc-stats">
+        <div>
+          <small>Current plan</small>
+          <strong>{account.tier}</strong>
+        </div>
+        <div>
+          <small>Available credits</small>
+          <strong>{account.credits_available.toLocaleString()}</strong>
+        </div>
+        <div>
+          <small>Reserved for jobs</small>
+          <strong>{account.credits_reserved.toLocaleString()}</strong>
+        </div>
+      </div>
+      {!!account.credit_debt && (
+        <p role="status">
+          A reversed payment left {account.credit_debt.toLocaleString()} credits
+          outstanding.
+        </p>
+      )}
+      <section className="wc-form">
+        <h2>Billing</h2>
+        <p>
+          Company-funded jobs show a credit quote before submission. With your
+          own key, the provider bills your account directly.
+        </p>
+        {!!account.offers?.length && (
+          <div className="wc-offers">
+            {account.offers.map((o) => (
+              <div key={o.id}>
+                <strong>{o.id === 'topup' ? 'Credit pack' : o.id}</strong>
+                <span>
+                  {o.credits > 0
+                    ? o.credits.toLocaleString() +
+                      ' ' +
+                      (o.id === 'topup'
+                        ? 'extra credits'
+                        : 'credits per billing period')
+                    : 'Purchases unavailable'}
+                </span>
+                {o.storage_gib != null && (
+                  <small>
+                    {o.storage_gib} GiB storage · {o.parallel} simultaneous jobs
+                  </small>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="wc-buttons">
+          {account.checkout_options
+            .filter((p) =>
+              account.tier === 'free'
+                ? ['regular', 'pro'].includes(p)
+                : p === 'topup',
+            )
+            .map((p) => (
+              <button
+                key={p}
+                disabled={!!busy}
+                onClick={() => void checkout(p)}
+              >
+                {p === 'topup'
+                  ? 'Buy more credits'
+                  : (account.tier === 'free' ? 'Choose ' : 'View ') +
+                    p.charAt(0).toUpperCase() +
+                    p.slice(1)}
+              </button>
+            ))}
+          {account.has_billing_account && (
+            <button disabled={!!busy} onClick={() => void checkout('portal')}>
+              Manage subscription
+            </button>
+          )}
+        </div>
+        {!account.checkout_options.length && account.tier === 'free' && (
+          <p>Purchases are currently unavailable.</p>
+        )}
+        {error && <p role="alert">{error}</p>}
+      </section>
+    </>
+  )
+}
+
+function Keys({
+  session,
+  account,
+  refresh,
+}: {
+  session: Session
+  account: Account
+  refresh: () => Promise<void>
+}) {
+  const [provider, setProvider] = useState('higgsfield'),
+    [key, setKey] = useState(''),
+    [busy, setBusy] = useState(false),
+    [notice, setNotice] = useState('')
+  async function save(remove = false) {
+    if (busy || (!remove && !key.trim())) return
+    setBusy(true)
+    setNotice('')
+    try {
+      await call(
+        session,
+        '/v1/keys/' + provider,
+        remove ? 'DELETE' : 'PUT',
+        remove ? undefined : { api_key: key.trim() },
+      )
+      setKey('')
+      await refresh()
+      setNotice(remove ? 'Key removed.' : 'Key saved.')
+    } catch (err) {
+      setNotice(message(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <>
+      <h1>API keys</h1>
+      <section className="wc-form">
+        <h2>Use your provider account</h2>
+        <p>
+          Choose your own key on a supported job to use your provider balance.
+          The key stays on the server after you save it.
+        </p>
+        {account.tier === 'free' && (
+          <p>
+            <a href="#billing">Choose Regular or Pro to save provider keys.</a>
+          </p>
+        )}
+        <label>
+          Provider
+          <select
+            value={provider}
+            onChange={(e) => {
+              setProvider(e.target.value)
+              setKey('')
+              setNotice('')
+            }}
+          >
+            {Object.entries(providers).map(([id, name]) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          {account.providers.includes(provider)
+            ? 'Replace saved key'
+            : 'API key'}
+          <input
+            autoComplete="off"
+            type="password"
+            value={key}
+            onChange={(e) => setKey(e.target.value)}
+          />
+        </label>
+        <div className="wc-buttons">
+          <button
+            className="wc-primary"
+            disabled={busy || !key.trim() || account.tier === 'free'}
+            onClick={() => void save()}
+          >
+            Save key
+          </button>
+          {account.providers.includes(provider) && (
+            <button disabled={busy} onClick={() => void save(true)}>
+              Remove key
+            </button>
+          )}
+        </div>
+        {account.providers.length > 0 && (
+          <p>
+            Saved providers ·{' '}
+            {account.providers.map((p) => providers[p] || p).join(', ')}
+          </p>
+        )}
+        {notice && <p role="status">{notice}</p>}
+      </section>
+    </>
+  )
+}
+
+export default function CloudApp() {
+  const [page, setPage] = useState<Page>(selectedPage),
+    [session, setSession] = useState<Session | null>(null),
+    [loading, setLoading] = useState(true)
+  const [account, setAccount] = useState<Account | null>(null),
+    [error, setError] = useState('')
+  const currentUser = useRef('')
+  currentUser.current = session?.user.id ?? ''
+  useEffect(() => {
+    const update = () => setPage(selectedPage())
+    window.addEventListener('hashchange', update)
+    return () => window.removeEventListener('hashchange', update)
+  }, [])
+  useEffect(() => {
+    if (!auth) {
+      setLoading(false)
+      return
+    }
+    const { data } = auth.auth.onAuthStateChange((_event, s) => {
+      setSession(s)
+      setLoading(false)
+      setError('')
+    })
+    return () => data.subscription.unsubscribe()
+  }, [])
+  const refresh = useCallback(async () => {
+    if (!session) return
+    const r = await call<Account>(session, '/v1/account')
+    if (currentUser.current === session.user.id) setAccount(r)
+  }, [session])
+  useEffect(() => {
+    setAccount(null)
+    if (session)
+      refresh().catch((err) => {
+        if (currentUser.current === session.user.id) setError(message(err))
+      })
+  }, [refresh, session])
+  return (
+    <div className="web-studio">
+      <header>
+        <strong>
+          <Icon name="clapper" /> AutoClip
+        </strong>
+        {session && (
+          <button
+            onClick={() =>
+              void auth!.auth.signOut().then(({ error }) => {
+                if (error) setError(error.message)
+              })
+            }
+          >
+            Sign out
+          </button>
+        )}
+      </header>
+      {!configured ? (
+        <main className="wc-gate">
+          <h1>Connect your web workspace</h1>
+          <p>
+            Set the Supabase URL, publishable key and cloud API URL in this
+            deployment to enable account access.
+          </p>
+          <code>
+            VITE_SUPABASE_URL
+            <br />
+            VITE_SUPABASE_PUBLISHABLE_KEY
+            <br />
+            VITE_CLOUD_API_URL
+          </code>
+        </main>
+      ) : loading ? (
+        <main className="wc-gate" role="status">
+          Opening workspace…
+        </main>
+      ) : !session ? (
+        <main className="wc-gate">
+          <SignIn />
+        </main>
+      ) : (
+        <div className="wc-shell">
+          <nav aria-label="Workspace">
+            {Object.entries(pages).map(([id, [icon, name]]) => (
+              <a
+                key={id}
+                href={'#' + id}
+                aria-current={page === id ? 'page' : undefined}
+              >
+                <Icon name={icon} />
+                {name}
+              </a>
+            ))}
+            <Upcoming icon="gift" label="Refer a friend" text />
+            <Upcoming icon="chart" label="Analytics" text />
+          </nav>
+          <main>
+            {error && (
+              <p role="alert">
+                {error}{' '}
+                <button
+                  onClick={() => {
+                    setError('')
+                    void refresh().catch((e) => setError(message(e)))
+                  }}
+                >
+                  Retry
+                </button>
+              </p>
+            )}
+            {!account ? (
+              !error && <p role="status">Loading account…</p>
+            ) : page === 'create' ? (
+              <CloudCreate
+                session={session}
+                account={account}
+                onJob={() => {
+                  location.hash = 'jobs'
+                  void refresh().catch((e) => setError(message(e)))
+                }}
+              />
+            ) : page === 'jobs' ? (
+              <CloudJobs session={session} />
+            ) : page === 'billing' ? (
+              <Billing session={session} account={account} />
+            ) : (
+              <Keys session={session} account={account} refresh={refresh} />
+            )}
+          </main>
+        </div>
+      )}
+    </div>
+  )
+}

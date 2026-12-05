@@ -15,10 +15,11 @@ import { CaptionEditor } from './CaptionEditor'
 import { ClipPlayer } from './ClipPlayer'
 import { ErrorNote } from './ErrorNote'
 import { Modal } from './Modal'
+import { MediaArtwork } from './MediaArtwork'
 import { TrimBar } from './TrimBar'
 
-const RATIOS = ['9:16', '1:1', '16:9'] as const
-type EditOperation = 'title' | 'trim' | 'captions' | 'style' | 'ratio' | 'status'
+const RATIOS = ['9:16', '1:1', '16:9', 'source'] as const
+type EditOperation = 'title' | 'trim' | 'captions' | 'style' | 'ratio' | 'status' | 'watermark'
 
 interface ClipEditorProps {
   clip: Clip
@@ -49,6 +50,10 @@ export function ClipEditor({
   needsRender = false,
 }: ClipEditorProps) {
   const [title, setTitle] = useState(clip.title)
+  const [watermark, setWatermark] = useState(clip.watermark || '')
+  const watermarkDirty = watermark.trim() !== (clip.watermark || '')
+  const [playhead, setPlayhead] = useState(clip.start_s)
+  const [seekRequest, setSeekRequest] = useState<{time:number; nonce:number} | null>(null)
   const [words, setWords] = useState<Word[]>([])
   const [cropPath, setCropPath] = useState<CropPath | null>(null)
   const [wordsDirty, setWordsDirty] = useState(false)
@@ -76,6 +81,7 @@ export function ClipEditor({
     setError(null)
   }, [clip.id])
 
+  useEffect(() => { setWatermark(clip.watermark || '') }, [clip.id, clip.watermark])
   useEffect(() => { setTitle(clip.title) }, [clip.id, clip.title])
 
   useEffect(() => {
@@ -159,7 +165,7 @@ export function ClipEditor({
   }
 
   const exportClip = async () => {
-    if (mutationPending.current || busy || exporting || wordsDirty || titleDirty) return
+    if (mutationPending.current || busy || exporting || wordsDirty || titleDirty || watermarkDirty) return
     setError(null)
     const id = clip.id
     try {
@@ -186,7 +192,9 @@ export function ClipEditor({
             words={words}
             style={activeStyle}
             ratio={clip.ratio}
-            cropPath={clip.ratio === '9:16' ? cropPath : null}
+            cropPath={!clip.user_trimmed && clip.ratio !== 'source' && clip.ratio === (job.original_ratio ?? '9:16') ? cropPath : null}
+            seekRequest={seekRequest}
+            onTimeChange={setPlayhead}
           />
           <fieldset disabled={disabled || loading || wordsDirty} className="mt-6 min-w-0 border-0 p-0 disabled:opacity-60">
             <TrimBar
@@ -242,24 +250,35 @@ export function ClipEditor({
                 event.stopPropagation()
               }
             }}>
-              <CaptionEditor words={words} onChange={(next) => { setWords(next); setWordsDirty(true) }} onSave={() => void saveWords()} saving={busy === 'captions'} dirty={wordsDirty} />
+              <CaptionEditor words={words} onChange={(next) => { setWords(next); setWordsDirty(true) }} onSave={() => void saveWords()} saving={busy === 'captions'} dirty={wordsDirty} time={playhead} onSeek={time => setSeekRequest(previous => ({time, nonce:(previous?.nonce ?? 0)+1}))} />
             </div>
           </fieldset>
+
+          <fieldset disabled={disabled} className="min-w-0 space-y-2 border-0 p-0">
+            <label htmlFor="clip-watermark" className="block text-sm font-medium text-ink-200">Video watermark</label>
+            <div className="flex gap-2">
+              <input id="clip-watermark" className="field min-w-0 flex-1" maxLength={64} placeholder="Name or @handle" value={watermark} onChange={event => setWatermark(event.target.value)} />
+              <button type="button" className="btn btn-ghost" disabled={!watermarkDirty} onClick={() => void edit('watermark', () => api.patchClip(clip.id, {watermark: watermark.trim()}), true)}>Save</button>
+            </div>
+            <p className="text-xs text-ink-400">The next render places this text in the top-left corner. Clear the field and save to remove it.</p>
+          </fieldset>
+          <MediaArtwork key={clip.id} clip={clip} disabled={disabled} />
 
           <fieldset disabled={disabled} className="min-w-0 space-y-5 border-0 p-0 disabled:opacity-60">
             <div>
               <label htmlFor="clip-editor-style" className="block text-sm font-medium text-ink-200">Caption style</label>
-              <select id="clip-editor-style" value={clip.caption_style} onChange={(event) => { const caption_style = event.target.value; void edit('style', () => api.patchCaptions(clip.id, { caption_style }), true) }} disabled={styles.length === 0} className="field mt-2 text-sm">
+              <select id="clip-editor-style" value={clip.caption_style} onChange={(event) => { const caption_style = event.target.value; void edit('style', () => api.patchCaptions(clip.id, { caption_style }), true) }} disabled={styles.length === 0 || (!loading && !words.length)} className="field mt-2 text-sm">
                 {styles.length === 0 && <option value={clip.caption_style}>Styles unavailable</option>}
                 {styles.map((style) => <option key={style.key} value={style.key} className="bg-ink-850">{style.label}</option>)}
               </select>
-              {activeStyle?.description && <p className="mt-2 text-sm leading-relaxed text-ink-400">{activeStyle.description}</p>}
+              {!loading && words.length === 0 ? <p className="mt-2 text-sm leading-relaxed text-ink-400">No timed words for this clip. For visual footage with speech, select Add captions to clips when creating the project.</p>
+                : activeStyle?.description && <p className="mt-2 text-sm leading-relaxed text-ink-400">{activeStyle.description}</p>}
             </div>
 
             <div>
               <p className="text-sm font-medium text-ink-200">Aspect ratio</p>
-              <div className="mt-2 flex gap-2" role="group" aria-label="Aspect ratio">
-                {RATIOS.map((ratio) => <button key={ratio} type="button" className={`btn numeric ${clip.ratio === ratio ? 'btn-primary' : 'btn-ghost'}`} aria-pressed={clip.ratio === ratio} onClick={() => { if (ratio !== clip.ratio) void edit('ratio', () => api.patchCaptions(clip.id, { ratio }), true) }}>{ratio}</button>)}
+              <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Aspect ratio">
+                {RATIOS.map((ratio) => <button key={ratio} type="button" className={`btn numeric ${clip.ratio === ratio ? 'btn-primary' : 'btn-ghost'}`} aria-pressed={clip.ratio === ratio} onClick={() => { if (ratio !== clip.ratio) void edit('ratio', () => api.patchCaptions(clip.id, { ratio }), true) }}>{ratio === 'source' ? 'Original' : ratio}</button>)}
               </div>
             </div>
           </fieldset>
@@ -280,10 +299,10 @@ export function ClipEditor({
           <div>
             <p className="numeric text-sm text-ink-200">{formatDuration(clip.duration_s)} · {clip.ratio}</p>
             <p className="mt-1 text-sm text-ink-400" aria-live="polite">
-              {wordsDirty || titleDirty ? 'Save your title and caption edits before exporting.' : needsRender ? 'Edits saved. Export again to update the video file.' : 'The export includes the selected framing and captions.'}
+              {wordsDirty || titleDirty || watermarkDirty ? 'Save your edits before exporting.' : needsRender ? 'Edits saved. Export again to update the video file.' : clip.caption_style === 'none' ? 'Caption-free export.' : 'The export includes the selected framing and captions.'}
             </p>
           </div>
-          <button type="button" disabled={disabled || loading || wordsDirty || titleDirty} className="btn btn-primary" onClick={() => void exportClip()}>
+          <button type="button" disabled={disabled || loading || wordsDirty || titleDirty || watermarkDirty} className="btn btn-primary" onClick={() => void exportClip()}>
             {exporting ? 'Rendering…' : needsRender ? 'Export updated clip' : 'Export clip'}
           </button>
         </div>

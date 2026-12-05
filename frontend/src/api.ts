@@ -27,6 +27,9 @@ export interface Job {
   id: string
   source_id: string
   status: JobStatus
+  highlight_mode?: "speech" | "visual"
+  captions_enabled?: boolean
+  original_ratio?: string
   current_stage: string
   progress: number
   error: string | null
@@ -46,6 +49,9 @@ export interface ExportRecord {
   size_bytes: number
   created_at: string
   download_url: string
+  base_export_id?: string | null
+  intro_name?: string | null
+  watermark?: string
 }
 
 export type ClipStatus = 'candidate' | 'kept' | 'discarded' | 'exported'
@@ -65,6 +71,7 @@ export interface Clip {
   reason: string
   status: ClipStatus
   user_trimmed: boolean
+  watermark?: string
   caption_style: string
   ratio: string
   exports: ExportRecord[]
@@ -133,7 +140,7 @@ export interface Settings {
   active_provider: string
   providers: Record<string, { model: string; base_url: string | null }>
   whisper: { model: string; compute_type: string; language: string; diarization: boolean }
-  clips: { min_duration_s: number; max_duration_s: number; max_clips: number }
+  clips: { highlight_mode?: "speech" | "visual"; min_duration_s: number; max_duration_s: number; max_clips: number }
   ingest: {
     ytdlp_format: string
     cookies_from_browser: string
@@ -142,6 +149,7 @@ export interface Settings {
   export: {
     ratio: string
     caption_style: string
+    two_pass_loudness: boolean
     loudness_lufs: number
     prefer_hardware_encoder: boolean
     crf: number
@@ -165,6 +173,7 @@ export interface SystemStatus {
 }
 
 export interface JobSettingsOverrides {
+  highlight_mode?: "speech" | "visual"
   provider?: string
   whisper_model?: string
   language?: string
@@ -189,7 +198,7 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, {
     ...init,
     headers: {
@@ -228,6 +237,7 @@ export const api = {
   fetchModels: () => request<void>('/api/system/models', { method: 'POST' }),
 
   listSources: () => request<Source[]>('/api/sources'),
+  getSource: (id: string) => request<Source>(`/api/sources/${encodeURIComponent(id)}`),
 
   ingestYouTube: (url: string, cookiesFromBrowser?: string) =>
     request<Source>('/api/sources/youtube', {
@@ -241,8 +251,14 @@ export const api = {
     return request<Source>('/api/sources/upload', { method: 'POST', body: form })
   },
 
-  listJobs: (limit = 25) => request<Job[]>(`/api/jobs?limit=${limit}`),
+  listJobs: (limit = 25, archived = false) => request<Job[]>(`/api/jobs?limit=${limit}&archived=${archived}`),
+  renameJob: (id:string,title:string) => request<Job>(`/api/jobs/${id}/title`, {method:"PATCH",body:JSON.stringify({title})}),
+  deleteJob: (id:string) => request<void>(`/api/jobs/${id}`, {method:"DELETE"}),
+  restoreJob: (id:string) => request<void>(`/api/jobs/${id}/restore`, {method:"POST"}),
   getJob: (id: string) => request<Job>(`/api/jobs/${id}`),
+
+  preflightJob: (settings: JobSettingsOverrides = {}) =>
+    request<{provider: string}>('/api/jobs/preflight', {method: 'POST', body: JSON.stringify(settings)}),
 
   createJob: (sourceId: string, settings: JobSettingsOverrides = {}) =>
     request<Job>('/api/jobs', {
@@ -251,7 +267,7 @@ export const api = {
     }),
 
   cancelJob: (id: string) => request<Job>(`/api/jobs/${id}/cancel`, { method: 'POST' }),
-  retryJob: (id: string) => request<Job>(`/api/jobs/${id}/retry`, { method: 'POST' }),
+  retryJob: (id: string, provider?: string) => request<Job>(`/api/jobs/${id}/retry`, { method: 'POST', body: provider ? JSON.stringify(provider === 'visual' ? {highlight_mode: 'visual'} : {provider, highlight_mode: 'speech'}) : undefined }),
 
   listClips: (jobId: string) => request<Clip[]>(`/api/jobs/${jobId}/clips`),
   getClip: (clipId: string) => request<Clip>(`/api/clips/${clipId}`),
@@ -261,7 +277,7 @@ export const api = {
 
   patchClip: (
     clipId: string,
-    patch: { start_s?: number; end_s?: number; title?: string; status?: ClipStatus },
+    patch: { start_s?: number; end_s?: number; title?: string; status?: ClipStatus; watermark?: string },
   ) => request<Clip>(`/api/clips/${clipId}`, { method: 'PATCH', body: JSON.stringify(patch) }),
 
   patchCaptions: (

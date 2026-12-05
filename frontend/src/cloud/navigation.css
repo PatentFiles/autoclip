@@ -1,0 +1,118 @@
+.cloud-actions,
+.cloud-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.cloud-actions {
+  padding-inline-end: 9px;
+  border-inline-end: 1px solid #373739;
+}
+.cloud-action {
+  white-space: nowrap;
+  border: 1px solid #383638;
+  border-radius: 6px;
+  background: #1b1a1c;
+  color: #bdb9b6;
+  padding: 5px 8px;
+  min-height: 29px;
+  font: 500 12px/1.25 inherit;
+}
+.ac-shell .ac-pending {
+  cursor: default;
+}
+.ac-shell .ac-pending:hover,
+.ac-shell .ac-pending:focus-visible {
+  border-color: #76614e;
+  color: #eaded3;
+}
+.cloud-hint {
+  position: fixed;
+  z-index: 1000;
+  display: grid;
+  gap: 2px;
+  width: max-content;
+  min-width: 125px;
+  max-width: 180px;
+  padding: 8px 12px;
+  color: #faf7f4;
+  background: #252322;
+  border: 1px solid #514a43;
+  border-radius: 7px;
+  box-shadow: 0 4px 16px #0006;
+  pointer-events: none;
+  font:
+    13px/1.35 Archivo,
+    system-ui,
+    sans-serif;
+}
+.cloud-hint small {
+  color: #c0b8b1;
+  font-size: 11px;
+}
+@media (max-width: 1080px) {
+  .cloud-actions {
+    gap: 4px;
+  }
+  .cloud-action {
+    padding-inline: 6px;
+  }
+}
+@media (max-width: 900px) {
+  .cloud-action span {
+    display: none;
+  }
+  .cloud-action {
+    width: 28px;
+    justify-content: center;
+    padding: 4px;
+  }
+}
+@media (max-width: 580px) {
+  .ac-topbar .ac-breadcrumb a,
+  .ac-topbar .ac-breadcrumb svg {
+    display: none;
+  }
+  .ac-topbar .ac-top-actions {
+    margin-left: auto;
+    gap: 5px;
+  }
+  .ac-topbar .ac-project-title {
+    max-width: 21vw;
+  }
+  .cloud-actions {
+    gap: 2px;
+    padding-right: 5px;
+  }
+  .cloud-action {
+    width: 24px;
+    border-color: transparent;
+    background: transparent;
+  }
+  .ac-topbar .ac-profile-switch select {
+    max-width: 22vw;
+    padding-inline: 3px;
+  }
+}
+@media (max-height: 745px) {
+  .ac-shell .ac-nav {
+    gap: 2px;
+    padding-block: 7px;
+  }
+  .ac-shell .ac-sidebar-bottom {
+    gap: 1px;
+    padding-block: 4px;
+  }
+  .ac-shell .ac-nav-item {
+    height: clamp(25px, 5.15vh, 36px);
+  }
+}
+@media (max-height: 550px) {
+  .ac-sidebar {
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
+  .ac-sidebar > * {
+    flex-shrink: 0;
+  }
+}

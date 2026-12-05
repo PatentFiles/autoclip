@@ -14,6 +14,8 @@ Judge every candidate against four things, in this order of importance:
 
 4. **Quotability.** The best clips contain one sentence a person would repeat, screenshot, or put in a comment.
 
+For performances, music, freestyle, or visually driven material, select a coherent standout verse, delivery, reaction, or memorable performance moment rather than requiring an interview-style argument. Preserve the original meaning and natural boundaries. Do not invent content.
+
 ## Boundaries
 
 Start on the first word of a complete thought. End on the last word of a complete thought — ideally the strongest line, not the trailing qualification after it. Never start or end mid-sentence.

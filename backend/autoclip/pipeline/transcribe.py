@@ -22,6 +22,10 @@ class TranscriptionError(RuntimeError):
     """Transcription could not be completed."""
 
 
+class NoSpeechDetected(TranscriptionError):
+    """ASR completed successfully and yielded no spoken words."""
+
+
 def resolve_compute(settings: WhisperSettings, gpu: GPUInfo | None = None) -> tuple[str, str]:
     """Return the ``(device, compute_type)`` to run Whisper with.
 
@@ -169,7 +173,7 @@ def transcribe(
             on_progress(min(1.0, float(segment.end) / total))
 
     if not transcript.words:
-        raise TranscriptionError(
+        raise NoSpeechDetected(
             "No speech was detected in this audio. If the file really does contain "
             "speech, try a larger Whisper model or check that the correct audio track "
             "was extracted."

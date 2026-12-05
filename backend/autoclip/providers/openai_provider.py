@@ -14,10 +14,10 @@ from .base import DetectionConfig, LLMProvider, ProviderError, ProviderStatus
 
 log = logging.getLogger(__name__)
 
-DEFAULT_MODEL = "gpt-4o"
+DEFAULT_MODEL = "gpt-5.4-mini"
 
 SUGGESTED_MODELS = [
-    "gpt-4o",
+    "gpt-5.4-mini",
     "gpt-4o-mini",
     "o4-mini",
 ]
@@ -70,7 +70,6 @@ class OpenAIProvider(LLMProvider):
         client = self._client()
         request = {
             "model": self.model,
-            "temperature": config.temperature,
             "messages": [
                 {"role": "system", "content": system},
                 {"role": "user", "content": user},
@@ -103,9 +102,14 @@ class OpenAIProvider(LLMProvider):
                 name=self.name, available=False, detail="No API key set", models=SUGGESTED_MODELS
             )
         try:
-            client = self._client()
-            models = await client.models.list()
-            names = sorted(m.id for m in models.data)[:50]
+            async with self._client() as client:
+                models = await client.models.list()
+                names = sorted(m.id for m in models.data)
+                # Third-party compatible servers sometimes expose only a subset of
+                # accepted aliases through /models. Verify exact IDs on native OpenAI.
+                if self.model not in names and (self.base_url or "").rstrip("/") in ("", "https://api.openai.com/v1"):
+                    await client.models.retrieve(self.model)
+                names = names[:50]
         except Exception as exc:
             return ProviderStatus(name=self.name, available=False, detail=str(exc)[:200])
         return ProviderStatus(
