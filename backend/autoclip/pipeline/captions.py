@@ -100,6 +100,7 @@ class CaptionStyle:
 
 
 PRESETS: dict[str, CaptionStyle] = {
+    "none": CaptionStyle("none", "Captions off", "Export without captions or a subtitle sidecar."),
     "bold_pop": CaptionStyle(
         key="bold_pop",
         label="Bold Pop",
@@ -263,6 +264,8 @@ def build_ass(
     subs.info["ScaledBorderAndShadow"] = "yes"
     subs.info["WrapStyle"] = "0"
 
+    if style.key == "none":
+        return subs
     scale = height / REFERENCE_HEIGHT
     subs.styles[STYLE_NAME] = _build_ass_style(style, height=height, scale=scale)
 

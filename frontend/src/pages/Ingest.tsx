@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 
 import {
   ApiError,
@@ -8,172 +8,206 @@ import {
   type Job,
   type JobSettingsOverrides,
   type ProviderStatus,
+  type Source,
 } from '../api'
+import { useStudio } from '../studio'
+import { ChannelBrowser } from '../components/ChannelBrowser'
+import { Icon } from '../components/Icon'
+import { DriveVideoThumbnail, type DrivePreview } from '../components/DriveVideoThumbnail'
+import { DeleteProject, ProjectThumbnail } from '../components/ProjectPreview'
 import { ErrorNote } from '../components/ErrorNote'
 
-export function Ingest() {
+export function Ingest({embedded=false}: {embedded?:boolean} = {}) {
   const navigate = useNavigate()
+  const [params] = useSearchParams()
+  const { state } = useLocation()
+  const { profile } = useStudio()
+  const imported = params.get('source')
+  const storageLabel = imported ? 'Imported' : state?.storagePlatform === 'Dropbox' ? 'Dropbox' : 'Google Drive'
+  const storageRoute = storageLabel === 'Dropbox' ? '/dropbox' : '/drive'
+  const driveSourceId = imported || params.get('driveSource')
+  const [driveSource, setDriveSource] = useState<Source | null>(null)
+  const [driveError, setDriveError] = useState<Error | null>(null)
   const [url, setUrl] = useState('')
-  const [busy, setBusy] = useState<'url' | 'file' | null>(null)
+  const [busy, setBusy] = useState<'url' | 'file' | 'drive' | null>(null)
   const [error, setError] = useState<ApiError | Error | null>(null)
   const [jobs, setJobs] = useState<Job[]>([])
+  const [defaultProvider, setDefaultProvider] = useState('')
+  const [defaultStyle, setDefaultStyle] = useState('bold_pop')
+  const [defaultMode, setDefaultMode] = useState<'speech' | 'visual'>('speech')
   const [providers, setProviders] = useState<ProviderStatus[]>([])
-  const [overrides, setOverrides] = useState<JobSettingsOverrides>({})
-  const [advancedOpen, setAdvancedOpen] = useState(false)
+  const [overrides, setOverrides] = useState<JobSettingsOverrides>(state?.projectOptions ?? {})
+  const [advancedOpen, setAdvancedOpen] = useState<boolean>(state?.optionsOpen ?? false)
   const [dragging, setDragging] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     api.listJobs(8).then(setJobs).catch(() => undefined)
+    api.getSettings().then(s => { setDefaultProvider(s.active_provider); setDefaultStyle(s.export.caption_style); setDefaultMode(s.clips.highlight_mode ?? 'speech') }).catch(() => undefined)
     api.providerStatus().then(setProviders).catch(() => undefined)
   }, [])
 
+  useEffect(() => {
+    let current = true
+    setDriveSource(null)
+    setDriveError(null)
+    if (!driveSourceId) return
+    if (profile && state?.driveProfileId && state.driveProfileId !== profile.id) {
+      navigate('/new', { replace: true })
+      return
+    }
+    api.getSource(driveSourceId).then((source) => {
+      if (current) setDriveSource(source)
+    }).catch((err) => {
+      if (current) setDriveError(err as Error)
+    })
+    return () => { current = false }
+  }, [driveSourceId, navigate, profile?.id, state?.driveProfileId])
+
   const start = useCallback(
-    async (kind: 'url' | 'file', run: () => Promise<{ id: string }>) => {
+    async (kind: 'url' | 'file' | 'drive', run: () => Promise<{ id: string }>) => {
       setBusy(kind)
       setError(null)
       try {
+        const options = kind === 'drive' && driveSource?.has_video && !driveSource.has_audio
+          ? {...overrides, highlight_mode: 'visual' as const, caption_style: 'none'} : overrides
+        await api.preflightJob(options)
         const source = await run()
-        const job = await api.createJob(source.id, overrides)
-        navigate(`/jobs/${job.id}`)
+        try {
+          const job = await api.createJob(source.id, options)
+          navigate(`/jobs/${job.id}`)
+        } catch (err) {
+          // The source already lives on disk. Keep its ID in the URL across
+          // refresh and Settings navigation so a retry reuses the same import.
+          if (kind !== 'drive') navigate('/new?source=' + encodeURIComponent(source.id), {
+            replace: true, state: {projectOptions: overrides, optionsOpen: true},
+          })
+          throw err
+        }
       } catch (err) {
         setError(err as Error)
       } finally {
         setBusy(null)
       }
     },
-    [navigate, overrides],
+    [navigate, overrides, driveSource],
   )
 
   const submitUrl = (event: React.FormEvent) => {
     event.preventDefault()
-    if (!url.trim()) return
+    if (!url.trim() || busy) return
     void start('url', () => api.ingestYouTube(url.trim()))
   }
 
   const submitFile = (file: File) => void start('file', () => api.uploadSource(file))
 
-  const usableProvider = providers.find((p) => p.available)
+  const silentSource = !!(driveSource?.has_video && !driveSource.has_audio)
+  const highlightMode = silentSource ? 'visual' : overrides.highlight_mode ?? defaultMode
+  const captionsEnabled = !silentSource && (overrides.caption_style ?? defaultStyle) !== 'none'
+  const selectedProvider = overrides.provider || defaultProvider
+  const unavailable = highlightMode === 'speech' && providers.find(p => p.name === selectedProvider && !p.available)
+  const settingsLink = <Link to="/settings" state={{returnToProject:true}}>Open provider settings</Link>
+
+  const driveState = { projectOptions: overrides, optionsOpen: advancedOpen }
+  const preview: DrivePreview | undefined = profile?.id === state?.driveProfileId ? state?.drivePreview : undefined
+  const selectedSource = driveSource?.id === driveSourceId ? driveSource : null
 
   return (
-    <div className="pt-14">
-      {/* Masthead. Left-aligned and asymmetric — the field is the subject, not
-          a centred hero card. */}
-      <div className="rise max-w-3xl">
-        <p className="eyebrow">Local · No accounts · No watermarks</p>
-        <h1 className="mt-5 font-display text-[clamp(2.75rem,7vw,5.5rem)] leading-[0.95] text-ink-100">
-          Long video in.
-          <br />
-          <span className="italic text-sodium-500">Shorts</span> out.
-        </h1>
-      </div>
+    <div className="ac-start">
+      {!embedded && <header className="ac-start-header">
+        <div><h1>New project<span aria-hidden="true">.</span></h1>
+          <p>{driveSourceId ? 'Review your ' + storageLabel + ' video and clip settings.' : 'Choose a source video to start clipping.'}</p></div>
+        <Link to="/projects" className="ac-start-link"><Icon name="folder" size={16} />My projects<Icon name="arrowRight" size={14} /></Link>
+      </header>}
 
-      <div className="mt-16 grid gap-x-16 gap-y-12 lg:grid-cols-[1.35fr_1fr]">
-        {/* URL */}
-        <section className="rise" style={{ animationDelay: '90ms' }}>
-          <form onSubmit={submitUrl}>
-            <label htmlFor="url" className="eyebrow">
-              Paste a link
-            </label>
-            <div className="mt-3 flex items-end gap-4">
-              <input
-                id="url"
-                className="field font-display text-xl md:text-2xl"
-                placeholder="https://youtube.com/watch?v=…"
-                value={url}
-                onChange={(e) => setUrl(e.target.value)}
-                autoComplete="off"
-                spellCheck={false}
-                disabled={busy !== null}
-              />
-              <button
-                type="submit"
-                className="btn btn-primary shrink-0"
-                disabled={busy !== null || !url.trim()}
-              >
-                {busy === 'url' ? 'Fetching…' : 'Start'}
+      <section className="ac-panel mb-5 grid gap-5 sm:grid-cols-2 sm:items-end" aria-label="Clip production settings">
+        <Selector label="Find highlights by" value={highlightMode} disabled={silentSource || !!busy}
+          onChange={mode => setOverrides(previous => ({ ...previous, highlight_mode: mode as 'speech' | 'visual',
+            caption_style: mode === 'visual' ? 'none' : (defaultStyle || 'bold_pop') }))}
+          options={[{value: 'speech', label: 'Dialogue and transcript'}, {value: 'visual', label: 'Visual action and scene changes'}]} />
+        <label className="flex min-h-10 items-center gap-3 text-sm text-ink-200">
+          <input type="checkbox" className="size-4 accent-sodium-500" checked={captionsEnabled} disabled={silentSource || !!busy}
+            onChange={event => setOverrides(previous => ({...previous, caption_style: event.target.checked ? (defaultStyle === 'none' ? 'bold_pop' : defaultStyle) : 'none'}))} />
+          Add captions to clips
+        </label>
+        {silentSource && <p className="text-xs text-ink-400 sm:col-span-2">This video has no audio track. AutoClip will pick moments from its frames.</p>}
+      </section>
+
+      {driveSourceId ? (
+        <section className="ac-source-card ac-selected-drive" aria-label={'Selected ' + storageLabel + ' video'}>
+          {preview && profile && <DriveVideoThumbnail profileId={profile.id} {...preview} />}
+          <div className="ac-drive-selection">
+            <h2>{selectedSource?.title || (driveError ? storageLabel + ' video unavailable' : 'Loading ' + storageLabel + ' video…')}</h2>
+            {selectedSource && <p>{storageLabel}{selectedSource.duration_s > 0 ? ' · ' + formatDuration(selectedSource.duration_s) : ''}</p>}
+            {driveError && <ErrorNote error={driveError} />}
+            <div className="ac-drive-selection-actions">
+              <button type="button" className="btn btn-primary" disabled={!selectedSource || !!busy}
+                onClick={() => selectedSource && void start('drive', async () => selectedSource)}>
+                <Icon name="createFilm" size={16} />{busy === 'drive' ? 'Starting project…' : 'Create project'}
               </button>
+              {!busy && <Link className="btn btn-ghost" to={imported ? '/new' : storageRoute} state={driveState}>Choose another video</Link>}
             </div>
-          </form>
-
-          <p className="mt-3 text-xs leading-relaxed text-ink-500">
-            Only download video you own or have the rights to process.
-          </p>
-
-          <AdvancedOptions
-            open={advancedOpen}
-            onToggle={() => setAdvancedOpen((v) => !v)}
-            overrides={overrides}
-            onChange={setOverrides}
-            providers={providers}
-          />
-        </section>
-
-        {/* Upload */}
-        <section className="rise" style={{ animationDelay: '160ms' }}>
-          <p className="eyebrow">Or drop a file</p>
-          <div
-            onDragOver={(e) => {
-              e.preventDefault()
-              setDragging(true)
-            }}
-            onDragLeave={() => setDragging(false)}
-            onDrop={(e) => {
-              e.preventDefault()
-              setDragging(false)
-              const file = e.dataTransfer.files[0]
-              if (file) submitFile(file)
-            }}
-            className={[
-              'mt-3 flex min-h-52 cursor-pointer flex-col items-center justify-center gap-2 border border-dashed px-6 text-center transition-colors duration-200',
-              dragging
-                ? 'border-sodium-500 bg-sodium-700/10'
-                : 'border-ink-700 hover:border-ink-600',
-            ].join(' ')}
-            onClick={() => fileInput.current?.click()}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') fileInput.current?.click()
-            }}
-          >
-            <span className="font-display text-2xl text-ink-200">
-              {busy === 'file' ? 'Uploading…' : 'Drop video or audio'}
-            </span>
-            <span className="text-xs text-ink-500">mp4 · mov · mkv · webm · mp3 · wav · m4a</span>
           </div>
-          <input
-            ref={fileInput}
-            type="file"
-            className="hidden"
-            accept="video/*,audio/*"
-            onChange={(e) => {
-              const file = e.target.files?.[0]
-              if (file) submitFile(file)
-              e.target.value = ''
-            }}
-          />
         </section>
+      ) : <div className="ac-source-grid">
+        <section className={'ac-source-card ac-file-card' + (dragging ? ' is-dragging' : '')}
+          onDragOver={e => { e.preventDefault(); if (!busy) setDragging(true) }}
+          onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false) }}
+          onDrop={e => {
+            e.preventDefault()
+            setDragging(false)
+            const file = e.dataTransfer.files[0]
+            if (file && !busy) submitFile(file)
+          }}>
+          <div className="ac-file-visual" aria-hidden="true">
+            <span className="ac-file-corner" /><span className="ac-file-corner" />
+            <span className="ac-file-corner" /><span className="ac-file-corner" />
+            <Icon name="clapper" size={62} />
+          </div>
+          <div className="ac-source-body"><h2>Upload a file</h2>
+            <p>Drag video or audio here, or choose a file from your computer.</p>
+            <button type="button" disabled={!!busy} className="btn btn-primary" onClick={() => fileInput.current?.click()}>
+              <Icon name="upload" size={16} />{busy === 'file' ? 'Uploading…' : 'Choose file'}
+            </button>
+            <input ref={fileInput} type="file" className="hidden" accept="video/*,audio/*" aria-label="Source media file"
+              onChange={e => { const f = e.target.files?.[0]; if (f && !busy) submitFile(f); e.target.value = '' }} />
+          </div>
+        </section>
+
+        <section className="ac-source-card ac-url-card">
+          <form onSubmit={submitUrl}>
+            <div className="ac-method-icon"><Icon name="youtube" size={22} /></div>
+            <h2>Import from YouTube</h2>
+            <label htmlFor="url">Video link</label>
+            <div className="ac-link-entry"><Icon name="link" size={16} />
+              <input id="url" type="url" className="ac-link-input" placeholder="https://youtube.com/watch?v=…" value={url} onChange={e => setUrl(e.target.value)}
+                autoComplete="off" spellCheck={false} disabled={busy !== null} />
+            </div>
+            <button type="submit" className="btn btn-ghost" disabled={!!busy || !url.trim()}>{busy === 'url' ? 'Importing…' : 'Import video'}<Icon name="arrowRight" size={15} /></button>
+          </form>
+          <ChannelBrowser disabled={!!busy} onSource={run => start('url', run)} />
+        </section>
+        <Link className="ac-source-card ac-drive-link" to="/drive" state={driveState}
+          aria-disabled={!!busy} onClick={event => { if (busy) event.preventDefault() }}>
+          <Icon name="drive" size={25} />
+          <span>Google Drive<small>Browse videos from your connected account</small></span>
+          <Icon name="chevron" size={18} />
+        </Link>
+        <Link className="ac-source-card ac-drive-link" to="/dropbox" state={driveState}
+          aria-disabled={!!busy} onClick={event => { if (busy) event.preventDefault() }}>
+          <Icon name="folder" size={25} /><span>Dropbox<small>Browse videos from your connected account</small></span><Icon name="chevron" size={18} />
+        </Link>
+      </div>}
+      <div className="ac-import-options">
+        <AdvancedOptions open={advancedOpen} onToggle={() => setAdvancedOpen(v => !v)}
+          overrides={overrides} onChange={setOverrides} providers={providers} visual={highlightMode === 'visual'} captionsEnabled={captionsEnabled} />
       </div>
-
-      {error && (
-        <div className="mt-10 max-w-3xl">
-          <ErrorNote error={error} onDismiss={() => setError(null)} />
-        </div>
-      )}
-
-      {providers.length > 0 && !usableProvider && (
-        <p className="mt-10 max-w-3xl border-l-2 border-sodium-600 pl-4 text-sm text-ink-300">
-          No AI provider is reachable yet, so clip selection will fail. Add an API key or
-          start Ollama in{' '}
-          <a href="/settings" className="text-sodium-500 underline underline-offset-4">
-            Settings
-          </a>
-          .
-        </p>
-      )}
-
-      <RecentJobs jobs={jobs} />
+      {error && <div className="mt-5"><ErrorNote error={error} onDismiss={() => setError(null)} /></div>}
+      {unavailable && <p className="ac-provider-warning">
+        {selectedProvider} is unavailable. {unavailable.detail}. {settingsLink}
+      </p>}
+      {error instanceof ApiError && error.status === 409 && highlightMode === 'speech' && !unavailable && <p className="ac-provider-warning">{settingsLink}</p>}
+      <RecentJobs jobs={jobs} onDeleted={id => setJobs(items => items.filter(item => item.id !== id))} />
     </div>
   )
 }
@@ -184,7 +218,11 @@ function AdvancedOptions({
   overrides,
   onChange,
   providers,
+  visual,
+  captionsEnabled,
 }: {
+  visual: boolean
+  captionsEnabled: boolean
   open: boolean
   onToggle: () => void
   overrides: JobSettingsOverrides
@@ -195,8 +233,8 @@ function AdvancedOptions({
     onChange({ ...overrides, [key]: value })
 
   return (
-    <div className="mt-8">
-      <button type="button" onClick={onToggle} className="btn btn-quiet -ml-1">
+    <div className="ac-advanced">
+      <button type="button" aria-expanded={open} onClick={onToggle} className="btn btn-quiet">
         <span
           className="inline-block transition-transform duration-300"
           style={{ transform: open ? 'rotate(90deg)' : 'none' }}
@@ -204,18 +242,19 @@ function AdvancedOptions({
         >
           ›
         </span>
-        {open ? 'Hide options' : 'Options'}
+        Clip settings
       </button>
 
       {/* grid-template-rows rather than height, so the reveal animates without
           touching layout properties. */}
       <div
-        className="grid transition-[grid-template-rows] duration-400 ease-[cubic-bezier(0.16,1,0.3,1)]"
+        hidden={!open}
+        className={open ? "grid" : "hidden"}
         style={{ gridTemplateRows: open ? '1fr' : '0fr' }}
       >
         <div className="overflow-hidden">
           <div className="grid gap-x-8 gap-y-5 pt-5 sm:grid-cols-2">
-            <Selector
+            {!visual && <Selector
               label="Provider"
               value={overrides.provider ?? ''}
               onChange={(v) => set('provider', v || undefined)}
@@ -227,8 +266,8 @@ function AdvancedOptions({
                   disabled: !p.available,
                 })),
               ]}
-            />
-            <Selector
+            />}
+            {(!visual || captionsEnabled) && <Selector
               label="Whisper model"
               value={overrides.whisper_model ?? ''}
               onChange={(v) => set('whisper_model', v || undefined)}
@@ -240,7 +279,7 @@ function AdvancedOptions({
                 { value: 'medium', label: 'medium' },
                 { value: 'large-v3', label: 'large-v3 — slowest, best' },
               ]}
-            />
+            />}
             <NumberField
               label="Max clips"
               value={overrides.max_clips}
@@ -267,7 +306,7 @@ function AdvancedOptions({
                 onChange={(v) => set('max_duration_s', v)}
               />
             </div>
-            <label className="flex items-center gap-3 text-sm text-ink-200 sm:col-span-2">
+            {(!visual || captionsEnabled) && <label className="flex items-center gap-3 text-sm text-ink-200 sm:col-span-2">
               <input
                 type="checkbox"
                 checked={overrides.diarization ?? false}
@@ -275,7 +314,7 @@ function AdvancedOptions({
                 className="size-4 accent-sodium-500"
               />
               Multiple speakers — label who is talking, and cut to them
-            </label>
+            </label>}
           </div>
         </div>
       </div>
@@ -288,7 +327,9 @@ function Selector({
   value,
   onChange,
   options,
+  disabled,
 }: {
+  disabled?: boolean
   label: string
   value: string
   onChange: (value: string) => void
@@ -299,6 +340,7 @@ function Selector({
       <span className="eyebrow">{label}</span>
       <select
         value={value}
+        disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
         className="field mt-1 cursor-pointer text-sm"
       >
@@ -348,32 +390,30 @@ function NumberField({
   )
 }
 
-function RecentJobs({ jobs }: { jobs: Job[] }) {
+function RecentJobs({ jobs, onDeleted }: { jobs: Job[]; onDeleted: (id: string) => void }) {
+  const [error, setError] = useState<Error | null>(null)
   if (jobs.length === 0) return null
 
   return (
-    <section className="rise mt-24" style={{ animationDelay: '240ms' }}>
+    <section className="ac-recent" style={{ animationDelay: '240ms' }}>
       <div className="flex items-baseline justify-between border-b border-ink-800 pb-3">
-        <h2 className="eyebrow">Recent</h2>
-        <span className="numeric text-xs text-ink-600">{jobs.length}</span>
+        <h2>Recent projects</h2>
+        <Link to="/projects" className="ac-start-link">View all <Icon name="arrowRight" size={14} /></Link>
       </div>
 
+      {error && <ErrorNote error={error} onDismiss={() => setError(null)} />}
       <ul>
         {jobs.map((job) => (
-          <li key={job.id}>
-            <a
-              href={job.status === 'done' ? `/jobs/${job.id}/clips` : `/jobs/${job.id}`}
-              className="group grid grid-cols-[1fr_auto] items-baseline gap-4 border-b border-ink-850 py-4 transition-colors duration-200 hover:bg-ink-850/40 sm:grid-cols-[1fr_7rem_6rem_5rem]"
-            >
-              <span className="truncate text-[0.9375rem] text-ink-200 group-hover:text-ink-100">
-                {job.source?.title || 'Untitled'}
+          <li key={job.id} className="ac-recent-project">
+            <Link to={job.status === 'done' ? `/jobs/${job.id}/clips` : `/jobs/${job.id}`}>
+              <ProjectThumbnail job={job}/>
+              <span className="ac-recent-details">
+                <strong>{job.source?.title || 'Untitled'}</strong>
+                <small>{job.source && formatDuration(job.source.duration_s)} · {job.highlight_mode === 'visual' ? 'Visual highlights' : job.provider}</small>
               </span>
-              <span className="numeric hidden text-xs text-ink-500 sm:block">
-                {job.source ? formatDuration(job.source.duration_s) : '—'}
-              </span>
-              <span className="hidden text-xs text-ink-500 sm:block">{job.provider}</span>
-              <StatusTag job={job} />
-            </a>
+              <StatusTag job={job}/>
+            </Link>
+            <DeleteProject job={job} onDeleted={onDeleted} onError={setError}/>
           </li>
         ))}
       </ul>

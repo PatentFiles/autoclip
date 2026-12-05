@@ -61,7 +61,7 @@ class OllamaProvider(LLMProvider):
             # Ollama's JSON mode constrains decoding to valid JSON, which is the
             # single biggest reliability win for small local models.
             "format": "json",
-            "options": {"temperature": config.temperature},
+            "options": {"temperature": config.temperature, "num_ctx": 8192, "num_predict": 1024},
         }
 
         try:
@@ -87,6 +87,8 @@ class OllamaProvider(LLMProvider):
         except httpx.HTTPStatusError as exc:
             raise _translate_status(exc, self.name, self.model) from exc
 
+        if data.get("done_reason") == "length":
+            raise ProviderError("Ollama reached the response token limit.", provider=self.name)
         return data.get("response", "")
 
     async def health_check(self) -> ProviderStatus:
@@ -115,8 +117,19 @@ class OllamaProvider(LLMProvider):
                 models=[],
             )
 
+        # Ollama assigns the :latest tag when a bare model name is pulled.
+        selected = self.model if ":" in self.model.rsplit("/", 1)[-1] else f"{self.model}:latest"
+        if not self.model or not any(name in (self.model, selected) for name in models):
+            detail = (
+                f"Model '{self.model}' is not installed."
+                if self.model
+                else "Choose an installed model."
+            )
+            return ProviderStatus(
+                name=self.name, available=False, detail=detail, models=sorted(models)
+            )
         return ProviderStatus(
-            name=self.name, available=True, detail=f"{len(models)} model(s)", models=sorted(models)
+            name=self.name, available=True, detail=self.model, models=sorted(models)
         )
 
 

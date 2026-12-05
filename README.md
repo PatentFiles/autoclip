@@ -2,13 +2,26 @@
 
 **Open-source, local-first AI video clipper.** Long video in → ranked, caption-burned, speaker-tracked 9:16 clips out.
 
-[![CI](https://github.com/artbyjazi/autoclip/actions/workflows/ci.yml/badge.svg)](https://github.com/artbyjazi/autoclip/actions/workflows/ci.yml)
+[![CI](https://github.com/PatentFiles/autoclip/actions/workflows/ci.yml/badge.svg)](https://github.com/PatentFiles/autoclip/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python 3.11 | 3.12](https://img.shields.io/badge/python-3.11%20%7C%203.12-blue.svg)](https://www.python.org/)
 
 Paste a YouTube link or drop a file. AutoClip transcribes it, uses an LLM to find the moments worth clipping, reframes them to vertical while tracking whoever is speaking, burns in animated captions, and exports platform-ready MP4s.
 
-No accounts. No uploads to anyone's servers. No watermarks. No subscription.
+The desktop application runs with local artist profiles and optional connected providers. The hosted application adds customer accounts, subscriptions, private storage, and managed render jobs. Cloud services only become available after their deployment and credentials are configured.
+
+## Open this release in Bolt
+
+Import **https://github.com/PatentFiles/autoclip** on **main**, using the GitHub account with push access. Keep the repository root as the project directory.
+
+```sh
+npm ci
+npm run dev:cloud
+```
+
+For the hosted site, use `npm run build:cloud` with output directory `frontend/dist`. Set `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, and `VITE_CLOUD_API_URL` as described in the [hosted launch guide](docs/hosted-launch.md). The Python API, dispatcher, Supabase migrations, billing, and render workers are deployed separately; importing into Bolt alone does not provision them.
+
+The desktop application uses `npm run build` and the local Python service. Its install instructions continue below. Saved desktop profiles and their credentials stay separate from hosted customer accounts.
 
 ---
 
@@ -21,7 +34,7 @@ Two ways to run it:
 - **Fully local** — Whisper + Ollama. Nothing leaves your machine, no API costs.
 - **Bring your own key** — Anthropic, OpenAI, Gemini, or any OpenAI-compatible endpoint (OpenRouter, Groq, DeepSeek, LM Studio) for better clip selection.
 
-Only transcript *text* is ever sent to a provider — never video or audio. With Ollama, nothing is sent at all.
+For transcript-based highlight selection, external language models receive transcript text; Ollama can perform that selection locally. Optional cloud video, image, storage, and publishing integrations send the content required for the operation you choose to their configured service.
 
 ## Status
 
@@ -35,7 +48,7 @@ Pre-1.0. The reframe quality bar hasn't been validated against a fixed golden se
 |---|---|
 | **Python** | 3.11 or 3.12 — **not 3.13.** MediaPipe publishes no 3.13 wheels and the reframe stage needs it. |
 | **ffmpeg** | A *full* build with `libass` and `libx264`. Both `ffmpeg` and `ffprobe` on PATH. See below — the default package is the wrong one on macOS and Windows. |
-| **Node** | 20+, to build the UI. Not needed at runtime. |
+| **Node** | 22+, to build the UI, including its hosted Supabase client. Not needed for the packaged desktop UI at runtime. |
 | **GPU** | Optional. NVIDIA or Apple Silicon speeds up transcription several-fold; CPU works, just slower. |
 
 `autoclip doctor` checks all of this and tells you exactly what to fix. Run it before anything else.
@@ -67,7 +80,7 @@ sudo apt install ffmpeg
 ## Quickstart
 
 ```bash
-git clone https://github.com/artbyjazi/autoclip.git
+git clone https://github.com/PatentFiles/autoclip.git
 ```
 
 ```bash
@@ -75,7 +88,8 @@ cd autoclip && uv venv --python 3.11 && uv pip install -e ".[dev]"
 ```
 
 ```bash
-cd frontend && npm install && npm run build && cd ..
+npm ci
+npm run build
 ```
 
 ```bash

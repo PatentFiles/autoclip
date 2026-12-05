@@ -1,0 +1,40 @@
+.cloud-production {
+  padding: 1rem;
+  border: 1px solid #38363a;
+  border-radius: 0.6rem;
+  min-width: 0;
+}
+.cloud-production summary {
+  font-weight: 650;
+  cursor: pointer;
+}
+.cloud-production[open] > * + * {
+  margin-top: 0.9rem;
+}
+.cloud-production-row,
+.cloud-production-actions,
+.cloud-production-check {
+  display: flex;
+  align-items: end;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+.cloud-production-row label {
+  flex: 1 1 13rem;
+  min-width: 0;
+}
+.cloud-production-row select {
+  width: 100%;
+}
+.cloud-production small {
+  display: block;
+}
+.cloud-production audio,
+.cloud-production video {
+  width: min(100%, 25rem);
+  max-height: 16rem;
+  display: block;
+}
+.cloud-production-check {
+  align-items: center;
+}

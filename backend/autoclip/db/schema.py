@@ -106,7 +106,49 @@ def _migration_v1(conn: sqlite3.Connection) -> None:
 
 #: Ordered migrations. Index + 1 is the resulting ``user_version``.
 #: Append only — never edit a migration that has shipped.
-MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [_migration_v1]
+def _migration_v2(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        "CREATE TABLE archived_jobs (job_id TEXT PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE)"
+    )
+
+
+def _migration_v3(conn: sqlite3.Connection) -> None:
+    conn.execute("ALTER TABLE exports ADD COLUMN base_export_id TEXT")
+    conn.execute("ALTER TABLE exports ADD COLUMN intro_name TEXT")
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS publishing_draft (id INTEGER PRIMARY KEY "
+        "CHECK(id=1), payload TEXT NOT "
+        "NULL)"
+    )
+
+
+def _migration_v4(conn: sqlite3.Connection) -> None:
+    conn.execute("ALTER TABLE clips ADD COLUMN watermark TEXT NOT NULL DEFAULT ''")
+    conn.execute("ALTER TABLE exports ADD COLUMN watermark TEXT NOT NULL DEFAULT ''")
+    conn.execute("""CREATE TABLE studio_profiles (
+        id TEXT PRIMARY KEY, name TEXT NOT NULL, handles TEXT NOT NULL DEFAULT '{}',
+        hashtags TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 0)""")
+    conn.execute("CREATE UNIQUE INDEX studio_active ON studio_profiles(active) WHERE active=1")
+    conn.execute("INSERT INTO studio_profiles(id,name,active) VALUES('default','My profile',1)")
+    conn.execute("""CREATE TABLE studio_drafts (
+        profile_id TEXT PRIMARY KEY REFERENCES studio_profiles(id), payload TEXT NOT NULL)""")
+    conn.execute("INSERT INTO studio_drafts SELECT 'default',payload FROM publishing_draft")
+    conn.execute("""CREATE TABLE studio_deliveries (
+        id TEXT PRIMARY KEY, profile_id TEXT NOT NULL REFERENCES studio_profiles(id),
+        destination_profile TEXT NOT NULL, connector TEXT NOT NULL, channel TEXT NOT NULL,
+        platform TEXT NOT NULL, label TEXT NOT NULL, export_id TEXT NOT NULL,
+        due TEXT NOT NULL, payload TEXT NOT NULL, status TEXT NOT NULL,
+        remote_id TEXT, url TEXT, detail TEXT NOT NULL DEFAULT '', last_attempt TEXT,
+        UNIQUE(destination_profile,connector,channel,export_id,due))""")
+    conn.execute("CREATE INDEX studio_due ON studio_deliveries(status,due)")
+
+
+MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
+    _migration_v1,
+    _migration_v2,
+    _migration_v3,
+    _migration_v4,
+]
 
 SCHEMA_VERSION = len(MIGRATIONS)
 

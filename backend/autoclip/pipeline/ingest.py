@@ -80,6 +80,7 @@ def ingest_youtube(
     settings: IngestSettings | None = None,
     *,
     on_progress: Callable[[float], None] | None = None,
+    allow_silent_video: bool = True,
 ) -> Source:
     """Download a YouTube video and return a validated source record.
 
@@ -102,6 +103,8 @@ def ingest_youtube(
             on_progress(min(1.0, done / total))
 
     options: dict = {
+        # yt-dlp uses the first supported runtime it finds, preferring Deno.
+        "js_runtimes": {"deno": {}, "node": {}},
         "format": settings.ytdlp_format,
         "outtmpl": str(target_dir / "source.%(ext)s"),
         "merge_output_format": "mp4",
@@ -135,7 +138,11 @@ def ingest_youtube(
         shutil.rmtree(target_dir, ignore_errors=True)
         raise IngestError("yt-dlp reported success but produced no media file.")
 
-    info = _probe_and_validate(downloaded)
+    try:
+        info = _probe_and_validate(downloaded, allow_silent_video=allow_silent_video)
+    except Exception:
+        shutil.rmtree(target_dir, ignore_errors=True)
+        raise
 
     return Source(
         id=source_id,
@@ -272,20 +279,17 @@ def ingest_file(path: Path, *, move: bool = False, title: str | None = None) -> 
     )
 
 
-def _probe_and_validate(path: Path) -> ffmpeg.MediaInfo:
+def _probe_and_validate(path: Path, *, allow_silent_video: bool = True) -> ffmpeg.MediaInfo:
     """Probe a media file and reject anything the pipeline can't process."""
     try:
         info = ffmpeg.probe(path)
     except ffmpeg.FFmpegError as exc:
         raise IngestError(f"{path.name} could not be read as media.", hint=str(exc)) from exc
 
-    if not info.has_audio:
+    if not info.has_audio and not (allow_silent_video and info.has_video):
         raise IngestError(
-            f"{path.name} has no audio track.",
-            hint=(
-                "AutoClip finds clips by transcribing speech, so a file with no audio "
-                "has nothing to work from."
-            ),
+            f"{path.name} has no usable media track.",
+            hint="Choose a video or audio file.",
         )
     if info.duration_s <= 0:
         raise IngestError(

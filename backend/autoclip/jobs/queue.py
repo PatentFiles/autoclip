@@ -75,6 +75,12 @@ class JobQueue:
         if self._wakeup is not None:
             self._wakeup.set()
 
+    def notify_retry(self, job_id: str) -> None:
+        # Cancelled queued jobs never entered _run_one's cleanup. A new attempt
+        # must clear that previous cancellation before waking the worker.
+        self._cancel_requested.discard(job_id)
+        self.notify()
+
     def _requeue_interrupted(self) -> None:
         interrupted = store.list_jobs(limit=100, status="running")
         for job in interrupted:
@@ -111,9 +117,9 @@ class JobQueue:
         assert wakeup is not None
 
         while not self._stopping:
+            wakeup.clear()
             job = await asyncio.to_thread(store.next_queued_job)
             if job is None:
-                wakeup.clear()
                 await wakeup.wait()
                 continue
 

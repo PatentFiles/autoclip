@@ -71,11 +71,12 @@ class TestHealthAndSystem:
 
 
 class TestCaptionStyles:
-    def test_lists_all_four(self, client: TestClient) -> None:
+    def test_lists_presets_and_off(self, client: TestClient) -> None:
         styles = client.get("/api/caption-styles").json()
 
         assert {s["key"] for s in styles} == {
             "bold_pop",
+            "none",
             "karaoke_fill",
             "clean_lower",
             "boxed",
@@ -94,7 +95,7 @@ class TestSettings:
     def test_get_returns_defaults(self, client: TestClient) -> None:
         body = client.get("/api/settings").json()
 
-        assert body["active_provider"] == "anthropic"
+        assert body["active_provider"] == "ollama"
         assert body["whisper"]["model"] == "small"
 
     def test_partial_update_leaves_other_sections_alone(self, client: TestClient) -> None:
@@ -182,6 +183,72 @@ class TestSources:
 
 
 class TestJobs:
+    @pytest.fixture(autouse=True)
+    def available_local_model(self, monkeypatch):
+        from autoclip.providers import OllamaProvider, ProviderStatus
+
+        async def ready(provider):
+            return ProviderStatus(
+                name="ollama", available=True, detail=provider.model, models=[provider.model]
+            )
+
+        monkeypatch.setattr(OllamaProvider, "health_check", ready)
+
+    def test_preflight_uses_selected_provider_without_import_or_job(
+        self, client, fake_keyring, monkeypatch
+    ):
+        monkeypatch.delenv("AUTOCLIP_GEMINI_KEY", raising=False)
+        denied = client.post("/api/jobs/preflight", json={"provider": "gemini"})
+        assert denied.status_code == 409 and "No API key" in denied.json()["detail"]
+        assert client.post("/api/jobs/preflight", json={"provider": "ollama"}).json() == {
+            "provider": "ollama"
+        }
+        assert not store.list_jobs()
+
+    def test_missing_hosted_key_fails_before_enqueue(
+        self, client, source, fake_keyring, monkeypatch
+    ):
+        monkeypatch.delenv("AUTOCLIP_ANTHROPIC_KEY", raising=False)
+        result = client.post(
+            "/api/jobs", json={"source_id": source.id, "settings": {"provider": "anthropic"}}
+        )
+        assert result.status_code == 409 and "No API key" in result.json()["detail"]
+        assert not store.list_jobs()
+
+    def test_provider_retry_preserves_transcript_and_clip_options(
+        self, client, source, fake_keyring
+    ):
+        from autoclip.pipeline.runner import JobWorkspace, PipelineRunner
+
+        job = store.create_job(
+            Job(
+                id=new_id(),
+                source_id=source.id,
+                provider="anthropic",
+                status="failed",
+                current_stage="highlights",
+                settings={"clips": {"max_clips": 4}},
+            )
+        )
+        workspace = JobWorkspace(job.id)
+        workspace.transcript.parent.mkdir(parents=True, exist_ok=True)
+        workspace.transcript.write_text("saved-checkpoint")
+        result = client.post(f"/api/jobs/{job.id}/retry", json={"provider": "ollama"})
+        assert result.status_code == 200 and result.json()["provider"] == "ollama"
+        assert workspace.transcript.read_text() == "saved-checkpoint"
+        assert PipelineRunner(store.get_job(job.id), source).settings.clips.max_clips == 4
+        assert (
+            client.post(f"/api/jobs/{job.id}/retry", json={"provider": "ollama"}).status_code == 409
+        )
+
+    def test_deleted_project_needs_restore_before_retry(self, client, source):
+        job = store.create_job(Job(id=new_id(), source_id=source.id, status="failed"))
+        assert client.delete(f"/api/jobs/{job.id}").status_code == 204
+        assert client.post(f"/api/jobs/{job.id}/retry").status_code == 409
+        assert store.get_job(job.id).status == "failed"
+        assert client.post(f"/api/jobs/{job.id}/restore").status_code == 204
+        assert client.post(f"/api/jobs/{job.id}/retry").status_code == 200
+
     def test_create_and_fetch(self, client: TestClient, source: Source) -> None:
         created = client.post("/api/jobs", json={"source_id": source.id})
 

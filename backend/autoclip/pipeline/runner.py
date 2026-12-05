@@ -18,18 +18,18 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from .. import paths
-from ..config import Settings
-from ..config import load as load_settings
+from .. import models, paths
+from ..config import Settings, settings_for_job
 from ..db import store
-from ..db.models import Clip, Export, Job, Source, new_id, utcnow
+from ..db.models import Clip, ClipEdit, Export, Job, Source, new_id, utcnow
 from ..db.models import Transcript as TranscriptRow
 from ..providers import build_provider, detection_config
-from . import Stage, captions, export, ffmpeg, highlights, prepare, transcribe
+from ..providers.readiness import ensure_highlight_provider
+from . import Stage, captions, export, ffmpeg, highlights, prepare, sponsorship, transcribe
 from .prepare import Silence
 from .reframe import ReframeConfig, build_crop_path
 from .reframe.croppath import CropPath
-from .transcript import Transcript
+from .transcript import Transcript, Word
 
 log = logging.getLogger(__name__)
 
@@ -115,7 +115,7 @@ class PipelineRunner:
     ) -> None:
         self.job = job
         self.source = source
-        self.settings = settings or load_settings()
+        self.settings = settings or settings_for_job(job.settings)
         self.on_progress = on_progress
         self._is_cancelled = is_cancelled or (lambda: False)
         self.workspace = JobWorkspace(job.id)
@@ -173,9 +173,26 @@ class PipelineRunner:
         store.update_job(self.job.id, status="running", started_at=utcnow(), error=None)
 
         try:
+            # Queue, CLI and monitor jobs can wait between submission and execution.
+            # A job with saved highlights can finish rendering completely offline.
+            if self.settings.clips.highlight_mode == "visual" and not self.source.has_video:
+                raise PipelineError("Visual highlights need a video track.", stage=Stage.PREPARE)
+            if (
+                self.source.has_audio
+                and self.settings.clips.highlight_mode == "speech"
+                and not store.list_clips(self.job.id)
+            ):
+                selected = self.job.provider or self.settings.active_provider
+                await ensure_highlight_provider(
+                    self.settings, build_provider(selected, self.settings)
+                )
             audio = self._stage_prepare()
             transcript = self._stage_transcribe(audio)
-            silences = self._load_or_detect_silences(audio)
+            silences = (
+                self._load_or_detect_silences(audio)
+                if audio and transcript.words and self.settings.clips.highlight_mode == "speech"
+                else []
+            )
             clips = await self._stage_highlights(transcript, silences)
             crop_paths = self._stage_reframe(clips, transcript)
             self._stage_captions(clips, transcript)
@@ -193,12 +210,14 @@ class PipelineRunner:
 
     # -- stages ------------------------------------------------------------
 
-    def _stage_prepare(self) -> Path:
+    def _stage_prepare(self) -> Path | None:
         stage = Stage.PREPARE
         self._check_cancelled()
         source_path = Path(self.source.path)
 
-        if self.workspace.audio.exists() and self.workspace.audio.stat().st_size > 0:
+        if not self.source.has_audio:
+            self._emit(stage, 0.0, "Preparing video frames")
+        elif self.workspace.audio.exists() and self.workspace.audio.stat().st_size > 0:
             log.info("Reusing existing audio for job %s.", self.job.id)
         else:
             self._emit(stage, 0.0, "Extracting audio")
@@ -213,9 +232,9 @@ class PipelineRunner:
             prepare.generate_thumbnails(source_path, self.workspace.thumbnails)
 
         self._finish_stage(stage)
-        return self.workspace.audio
+        return self.workspace.audio if self.source.has_audio else None
 
-    def _stage_transcribe(self, audio: Path) -> Transcript:
+    def _stage_transcribe(self, audio: Path | None) -> Transcript:
         stage = Stage.TRANSCRIBE
         self._check_cancelled()
 
@@ -225,16 +244,28 @@ class PipelineRunner:
             self._finish_stage(stage)
             return transcript
 
-        self._emit(stage, 0.0, "Transcribing")
-        transcript = transcribe.transcribe(
-            audio,
-            self.settings.whisper,
-            duration_s=self.source.duration_s,
-            on_progress=self._stage_progress(stage),
-            cancelled=self._is_cancelled,
+        skip_asr = (
+            self.settings.clips.highlight_mode == "visual"
+            and self.settings.export.caption_style == "none"
         )
+        if audio is None or skip_asr:
+            transcript = Transcript(source="visual")
+        else:
+            self._emit(stage, 0.0, "Transcribing")
+            try:
+                transcript = transcribe.transcribe(
+                    audio,
+                    self.settings.whisper,
+                    duration_s=self.source.duration_s,
+                    on_progress=self._stage_progress(stage),
+                    cancelled=self._is_cancelled,
+                )
+            except transcribe.NoSpeechDetected:
+                if not self.source.has_video:
+                    raise
+                transcript = Transcript(source="no_speech")
 
-        if self.settings.whisper.diarization:
+        if transcript.words and audio and self.settings.whisper.diarization:
             from ..config import HF_TOKEN_KEY, get_secret
 
             self._emit(stage, 0.95, "Identifying speakers")
@@ -280,20 +311,45 @@ class PipelineRunner:
             self._finish_stage(stage)
             return existing
 
-        provider_name = self.job.provider or self.settings.active_provider
-        provider = build_provider(provider_name, self.settings)
-        config = detection_config(self.settings)
+        if self.settings.clips.highlight_mode == "visual" or not transcript.words:
+            from . import visual_highlights
 
-        self._emit(stage, 0.0, f"Finding highlights with {provider.name}")
-        clips = await highlights.detect(
-            transcript,
-            provider,
-            config,
-            job_id=self.job.id,
-            silences=silences,
-            on_progress=self._stage_progress(stage),
-        )
+            self._emit(stage, 0.0, "Finding visual highlights on this computer")
+            clips = visual_highlights.detect(
+                self.source,
+                self.settings.clips,
+                transcript,
+                self.job.id,
+                wav=self.workspace.audio if self.source.has_audio else None,
+                progress=self._stage_progress(stage),
+                check_cancelled=self._check_cancelled,
+            )
+        else:
+            provider_name = self.job.provider or self.settings.active_provider
+            provider = build_provider(provider_name, self.settings)
+            config = detection_config(self.settings)
 
+            self._emit(stage, 0.0, f"Finding highlights with {provider.name}")
+            clips = await highlights.detect(
+                transcript,
+                provider,
+                config,
+                job_id=self.job.id,
+                silences=silences,
+                on_progress=self._stage_progress(stage),
+            )
+
+        ranges = sponsorship.read_ranges(self.source.id)
+        if clips and ranges:
+            clips = sponsorship.protect_clips(
+                clips, ranges, transcript, self.settings.clips.max_duration_s
+            )
+            if not clips:
+                raise PipelineError(
+                    "Every proposed highlight would cut through a protected sponsor read. "
+                    "Increase the maximum clip length or choose another portion of the episode.",
+                    stage=stage,
+                )
         store.replace_clips(self.job.id, clips)
         self._finish_stage(stage)
         return clips
@@ -318,10 +374,20 @@ class PipelineRunner:
         if self.settings.export.ratio == "16:9":
             config = ReframeConfig(aspect_w=16, aspect_h=9)
 
+        # Selecting local visual highlights must work on a clean offline desktop.
+        # Reuse a face model already cached here; otherwise use the centred frame.
+        if self.settings.clips.highlight_mode == "visual" or not transcript.words:
+            config.centre_only = not models.is_available("face_landmarker")
+
+        sponsor_ranges = sponsorship.read_ranges(self.source.id)
         for index, clip in enumerate(clips):
             self._check_cancelled()
             cached = self.workspace.crop_path(clip.id)
-            if cached.exists():
+            sponsor_frame = sponsorship.framed_read(self.source, clip, sponsor_ranges)
+            if sponsor_frame is not None:
+                crop_paths[clip.id] = sponsor_frame
+                sponsor_frame.save(cached)
+            elif cached.exists():
                 crop_paths[clip.id] = CropPath.load(cached)
             else:
                 crop_paths[clip.id] = build_crop_path(
@@ -356,8 +422,6 @@ class PipelineRunner:
         stage = Stage.EXPORT
         self._check_cancelled()
 
-        style = captions.get_style(self.settings.export.caption_style)
-        ratio = self.settings.export.ratio
         source_path = Path(self.source.path)
         destination_dir = paths.exports_dir() / self.job.id
         destination_dir.mkdir(parents=True, exist_ok=True)
@@ -365,18 +429,37 @@ class PipelineRunner:
         for index, clip in enumerate(clips):
             self._check_cancelled()
 
+            edit = store.get_clip_edit(clip.id)
+            if edit is None:
+                edit = ClipEdit(
+                    clip_id=clip.id,
+                    ratio=self.settings.export.ratio,
+                    caption_style=self.settings.export.caption_style
+                    if transcript.words
+                    else "none",
+                )
+                store.upsert_clip_edit(edit)
+            ratio = edit.ratio
+            style = captions.get_style(edit.caption_style)
             crop_path = crop_paths.get(clip.id) or self._fallback_crop_path(clip, ratio)
-            words = transcript.slice(clip.start_word, clip.end_word)
-            destination = destination_dir / export.output_filename(
-                clip.title or f"clip-{clip.rank}", ratio
+            words = (
+                [Word(**entry) for entry in edit.edited_words]
+                if edit.edited_words is not None
+                else transcript.slice(clip.start_word, clip.end_word)
             )
+            export_id = new_id()
+            name = export.output_filename(clip.title or f"clip-{clip.rank}", ratio)
+            destination = destination_dir / f"{export_id}-{name}"
 
             request = export.ExportRequest(
                 source=source_path,
+                has_audio=self.source.has_audio,
+                has_video=self.source.has_video,
                 destination=destination,
                 start_s=clip.start_s,
                 end_s=clip.end_s,
                 crop_path=crop_path,
+                watermark=clip.watermark,
                 words=words,
                 style=style,
                 ratio=ratio,
@@ -395,8 +478,9 @@ class PipelineRunner:
 
             store.create_export(
                 Export(
-                    id=new_id(),
+                    id=export_id,
                     clip_id=clip.id,
+                    watermark=clip.watermark,
                     path=str(destination),
                     ratio=ratio,
                     style=style.key,

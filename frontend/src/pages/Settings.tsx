@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 
 import { api, type ProviderStatus, type Settings as SettingsData, type SystemStatus } from '../api'
 import { ErrorNote } from '../components/ErrorNote'
@@ -10,16 +11,36 @@ const SECRET_LABELS: Record<string, string> = {
   huggingface_token: 'HuggingFace token',
 }
 
+const PROVIDER_NAMES: Record<string, string> = {
+  ollama: 'Ollama · local', anthropic: 'Anthropic', openai: 'OpenAI compatible', gemini: 'Google Gemini',
+}
+
 export function Settings() {
+  const {state} = useLocation()
+  const navigate = useNavigate()
+  const generation = useRef(0)
+  const [checking, setChecking] = useState(false)
   const [settings, setSettings] = useState<SettingsData | null>(null)
   const [providers, setProviders] = useState<ProviderStatus[]>([])
   const [system, setSystem] = useState<SystemStatus | null>(null)
   const [error, setError] = useState<Error | null>(null)
   const [saved, setSaved] = useState(false)
 
+  const checkProviders = async () => {
+    const id = ++generation.current
+    setChecking(true)
+    try {
+      const rows = await api.providerStatus()
+      if (id === generation.current) setProviders(rows)
+    } catch (e) {
+      if (id === generation.current) setError(e as Error)
+    } finally {
+      if (id === generation.current) setChecking(false)
+    }
+  }
   const reload = () => {
     void api.getSettings().then(setSettings).catch((e) => setError(e as Error))
-    void api.providerStatus().then(setProviders).catch(() => undefined)
+    void checkProviders()
     void api.system().then(setSystem).catch(() => undefined)
   }
 
@@ -30,13 +51,15 @@ export function Settings() {
     try {
       setSettings(await api.putSettings(update))
       setSaved(true)
+      if (update.providers || update.active_provider) void checkProviders()
       setTimeout(() => setSaved(false), 1600)
     } catch (err) {
       setError(err as Error)
     }
   }
 
-  if (!settings) return <p className="pt-24 text-sm text-ink-500">Loading…</p>
+  if (!settings) return error ? <ErrorNote error={error} /> : <p className="pt-24 text-sm text-ink-500">Loading…</p>
+  const health = providers.find(p => p.name === settings.active_provider)
 
   return (
     <div className="max-w-4xl pt-14">
@@ -67,34 +90,38 @@ export function Settings() {
         </p>
       )}
 
-      <Section title="AI provider" note="Which model picks the clips.">
+      {state?.returnToProject && <button type="button" className="btn btn-ghost mt-5" onClick={() => navigate(-1)}>Back to project</button>}
+      <Section title="AI provider" note="Choose the model that selects highlights from the transcript. API providers bill your account for model usage.">
         <div className="space-y-1">
-          {providers.map((provider) => (
+          {Object.keys(PROVIDER_NAMES).map(name => {
+            const provider = providers.find(p => p.name === name)
+            return (
             <button
-              key={provider.name}
-              onClick={() => patch({ active_provider: provider.name })}
+              key={name}
+              onClick={() => patch({ active_provider: name })}
               className={[
                 'block w-full border-l-2 py-3 pl-3 text-left transition-colors duration-200',
-                provider.name === settings.active_provider
+                name === settings.active_provider
                   ? 'border-sodium-500 bg-ink-850/60'
                   : 'border-transparent hover:border-ink-700 hover:bg-ink-850/30',
               ].join(' ')}
             >
               <div className="flex items-baseline justify-between gap-4">
-                <span className="text-sm text-ink-100">{provider.name}</span>
+                <span className="text-sm text-ink-100">{PROVIDER_NAMES[name]}</span>
                 <span
-                  className={`text-xs ${provider.available ? 'text-signal-good' : 'text-ink-500'}`}
+                  className={`text-xs ${provider?.available ? 'text-signal-good' : 'text-ink-500'}`}
                 >
-                  {provider.available ? 'reachable' : provider.detail || 'unavailable'}
+                  {provider?.available ? 'ready' : provider?.detail || (checking ? 'checking…' : 'unchecked')}
                 </span>
               </div>
-              {provider.models.length > 0 && (
+              {provider && provider.models.length > 0 && (
                 <span className="numeric mt-1 block truncate text-xs text-ink-600">
                   {provider.models.slice(0, 6).join(' · ')}
                 </span>
               )}
             </button>
-          ))}
+            )
+          })}
         </div>
 
         <div className="mt-6 grid gap-5 sm:grid-cols-2">
@@ -102,6 +129,8 @@ export function Settings() {
             label="Model"
             value={settings.providers[settings.active_provider]?.model ?? ''}
             placeholder="model name"
+            choices={health?.models}
+            hint="Choose a model suggestion or enter its exact model ID. Press Enter to save."
             onCommit={(value) =>
               patch({
                 providers: {
@@ -113,7 +142,7 @@ export function Settings() {
               })
             }
           />
-          <Field
+          {settings.active_provider !== 'gemini' && <Field
             label="Base URL"
             hint="Point at OpenRouter, Groq, DeepSeek, or a local server."
             value={settings.providers[settings.active_provider]?.base_url ?? ''}
@@ -128,11 +157,14 @@ export function Settings() {
                 },
               })
             }
-          />
+          />}
         </div>
+        <button type="button" className="btn btn-ghost mt-4" onClick={() => void checkProviders()} disabled={checking}>
+          {checking ? 'Checking connections…' : 'Check connections'}
+        </button>
       </Section>
 
-      <Section title="Keys" note="Stored in your OS keyring. Never sent anywhere but the provider.">
+      <Section title="Keys" note="Paste the key for your selected API provider and click Save. AutoClip checks the connection after saving.">
         <div className="space-y-4">
           {Object.entries(SECRET_LABELS).map(([key, label]) => (
             <SecretField
@@ -147,7 +179,7 @@ export function Settings() {
         </div>
       </Section>
 
-      <Section title="Transcription">
+      <Section title="Transcription" note="Whisper transcribes on this computer in both modes. The first run downloads the selected speech model and face-tracking data.">
         <div className="grid gap-5 sm:grid-cols-2">
           <Select
             label="Whisper model"
@@ -239,6 +271,22 @@ export function Settings() {
         <label className="mt-5 flex items-start gap-3 text-sm text-ink-200">
           <input
             type="checkbox"
+            checked={settings.export.two_pass_loudness}
+            onChange={(e) => patch({ export: { ...settings.export, two_pass_loudness: e.target.checked } })}
+            className="mt-0.5 size-4 accent-sodium-500"
+          />
+          <span>
+            Match clip and intro loudness (two-pass)
+            <span className="mt-1 block text-xs text-ink-500">
+              Measure each new clip and intro separately before export. Batch downloads also use the target above.
+              Re-export a saved clip to publish a newly matched version.
+            </span>
+          </span>
+        </label>
+
+        <label className="mt-5 flex items-start gap-3 text-sm text-ink-200">
+          <input
+            type="checkbox"
             checked={settings.export.prefer_hardware_encoder}
             onChange={(e) =>
               patch({
@@ -322,12 +370,14 @@ function Field({
   hint,
   value,
   placeholder,
+  choices,
   onCommit,
 }: {
   label: string
   hint?: string
   value: string
   placeholder?: string
+  choices?: string[]
   onCommit: (value: string) => void
 }) {
   const [draft, setDraft] = useState(value)
@@ -339,12 +389,14 @@ function Field({
       <input
         className="field mt-1 text-sm"
         value={draft}
+        list={choices?.length ? 'autoclip-provider-models' : undefined}
         placeholder={placeholder}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={() => draft !== value && onCommit(draft)}
         onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
         spellCheck={false}
       />
+      {!!choices?.length && <datalist id="autoclip-provider-models">{choices.map(choice => <option key={choice} value={choice}/>)}</datalist>}
       {hint && <span className="mt-1.5 block text-xs leading-snug text-ink-500">{hint}</span>}
     </label>
   )

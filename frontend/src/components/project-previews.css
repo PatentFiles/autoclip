@@ -1,0 +1,18 @@
+.ac-project-thumbnail { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 80px; aspect-ratio: 16/10; overflow: hidden; border: 1px solid #343434; border-radius: 6px; color: #aaa7a4; background: #111; }
+.ac-project-thumbnail img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.ac-recent-project { display: flex; align-items: center; gap: 16px; padding-block: 12px; border-bottom: 1px solid #292929; }
+.ac-recent-project > a { display: flex; align-items: center; gap: 14px; flex: 1; min-width: 0; }
+.ac-recent-project .ac-recent-details { display: grid; gap: 4px; min-width: 0; flex: 1; }
+.ac-recent-details strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ac-recent-details small { color: #aaa7a4; }
+.ac-media-missing.ac-poster-button { position: relative; isolation: isolate; overflow: hidden; }
+.ac-poster-button > img { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; object-fit: contain; }
+.ac-poster-button > span { padding: 5px 8px; border-radius: 6px; color: white; background: #141414d9; }
+.ac-retry-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+.ac-retry-controls label { display: grid; gap: 6px; font-size: 12px; }
+@media(max-width: 640px) {
+  .ac-project-thumbnail { width: 56px; }
+  .ac-recent-project,.ac-recent-project > a { gap: 8px; }
+  .ac-project-row { flex-wrap: wrap; }
+  .ac-project-row .ac-project-row-title { min-width: 35%; }
+}

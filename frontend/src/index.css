@@ -1,12 +1,11 @@
 @import 'tailwindcss';
 
 /* --------------------------------------------------------------------------
-   AutoClip — darkroom edit-suite
+   AutoClip — screenshot-led clip workspace
 
-   The room this tool lives in is a darkroom: warm charcoal, one sodium-vapour
-   accent, hairline rules instead of cards. Neutrals are tinted toward the
-   accent hue (55°) rather than the usual blue-black, which is what stops it
-   reading as a generic dark dashboard.
+   Neutral black surfaces, compact sans-serif type and orange actions continue
+   through the existing import, processing and editor screens. The sodium
+   token names remain for compatibility with existing component classes.
    -------------------------------------------------------------------------- */
 
 @font-face {
@@ -35,28 +34,29 @@
 }
 
 @theme {
-  --font-display: 'Instrument Serif', Georgia, serif;
+  --font-display: 'Archivo', ui-sans-serif, system-ui, sans-serif;
   --font-sans: 'Archivo', ui-sans-serif, system-ui, sans-serif;
 
-  /* Warm charcoals. Never pure black — nothing in a real room is. */
-  --color-ink-900: oklch(0.145 0.011 55);
-  --color-ink-850: oklch(0.175 0.012 55);
-  --color-ink-800: oklch(0.208 0.013 55);
-  --color-ink-700: oklch(0.262 0.014 55);
-  --color-ink-600: oklch(0.335 0.014 55);
-  --color-ink-400: oklch(0.545 0.013 58);
-  --color-ink-300: oklch(0.678 0.012 60);
-  --color-ink-200: oklch(0.812 0.010 62);
-  --color-ink-100: oklch(0.935 0.008 65);
+  /* Shared neutrals match the workspace reference. */
+  --color-ink-900: #090909;
+  --color-ink-850: #121212;
+  --color-ink-800: #242424;
+  --color-ink-700: #383838;
+  --color-ink-600: #62626b;
+  --color-ink-500: #81818c;
+  --color-ink-400: #a1a1aa;
+  --color-ink-300: #c4c4cd;
+  --color-ink-200: #e4e4e7;
+  --color-ink-100: #f5f5f5;
 
-  /* Sodium vapour. One accent, used sparingly, never as a gradient. */
-  --color-sodium-400: oklch(0.845 0.132 68);
-  --color-sodium-500: oklch(0.762 0.168 55);
-  --color-sodium-600: oklch(0.648 0.164 46);
-  --color-sodium-700: oklch(0.512 0.135 44);
+  /* Preserve existing token names while adopting the workspace orange accent. */
+  --color-sodium-400: #ffa56c;
+  --color-sodium-500: #ff8846;
+  --color-sodium-600: #e66c26;
+  --color-sodium-700: #a44c21;
 
   /* Two functional hues, deliberately desaturated so the accent stays loudest. */
-  --color-signal-good: oklch(0.735 0.108 158);
+  --color-signal-good: #efad81;
   --color-signal-bad: oklch(0.635 0.158 28);
 
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
@@ -156,6 +156,7 @@
     font-size: 0.8125rem;
     letter-spacing: 0.01em;
     padding: 0.5rem 1rem;
+    border-radius: 6px;
     transition:
       background-color 180ms var(--ease-out-quart),
       color 180ms var(--ease-out-quart),

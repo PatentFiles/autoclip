@@ -8,13 +8,13 @@ from .base import DetectionConfig, LLMProvider, ProviderError, ProviderStatus
 
 log = logging.getLogger(__name__)
 
-DEFAULT_MODEL = "claude-sonnet-5"
+DEFAULT_MODEL = "claude-sonnet-5-5"
 
 #: Shown in the settings UI. Kept short and current rather than exhaustive.
 SUGGESTED_MODELS = [
-    "claude-opus-5",
-    "claude-sonnet-5",
-    "claude-haiku-4-5-20251001",
+    "claude-opus-5-5",
+    "claude-sonnet-5-5",
+    "claude-haiku-5-5",
 ]
 
 
@@ -46,26 +46,20 @@ class AnthropicProvider(LLMProvider):
         return AsyncAnthropic(**kwargs)
 
     async def _complete(self, system: str, user: str, config: DetectionConfig) -> str:
-        client = self._client()
         try:
-            message = await client.messages.create(
-                model=self.model,
-                max_tokens=4096,
-                temperature=config.temperature,
-                system=system,
-                messages=[
-                    {"role": "user", "content": user},
-                    # Prefilling the assistant turn with an opening brace is the
-                    # cheapest way to stop Claude prepending a sentence of prose.
-                    {"role": "assistant", "content": "{"},
-                ],
-            )
+            async with self._client() as client:
+                message = await client.messages.create(
+                    model=self.model,
+                    max_tokens=4096,
+                    system=system,
+                    messages=[{"role": "user", "content": user}],
+                )
+        except ProviderError:
+            raise
         except Exception as exc:
             raise _translate(exc, self.name, self.model) from exc
 
-        text = "".join(block.text for block in message.content if hasattr(block, "text"))
-        # Put back the brace we prefilled.
-        return "{" + text
+        return "".join(block.text for block in message.content if hasattr(block, "text"))
 
     async def health_check(self) -> ProviderStatus:
         if not self.api_key:
@@ -73,12 +67,8 @@ class AnthropicProvider(LLMProvider):
                 name=self.name, available=False, detail="No API key set", models=SUGGESTED_MODELS
             )
         try:
-            client = self._client()
-            await client.messages.create(
-                model=self.model,
-                max_tokens=1,
-                messages=[{"role": "user", "content": "ok"}],
-            )
+            async with self._client() as client:
+                await client.models.retrieve(self.model)
         except Exception as exc:
             return ProviderStatus(
                 name=self.name, available=False, detail=str(exc)[:200], models=SUGGESTED_MODELS

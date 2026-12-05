@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 
-import { api, formatDuration } from '../api'
+import { api, formatDuration, type ProviderStatus } from '../api'
 import { ErrorNote } from '../components/ErrorNote'
 import { useJobStream } from '../useJobStream'
 
@@ -19,6 +19,23 @@ export function JobProgress() {
   const { jobId } = useParams()
   const navigate = useNavigate()
   const { job, progress } = useJobStream(jobId)
+  const [providers, setProviders] = useState<ProviderStatus[]>([])
+  const [provider, setProvider] = useState('')
+  const [retrying, setRetrying] = useState(false)
+  const canRetry = job?.status === 'failed' || job?.status === 'cancelled'
+  const needsHighlights = !['reframe', 'captions', 'export'].includes(job?.current_stage ?? '')
+  useEffect(() => {
+    if (!canRetry || !needsHighlights) return
+    let mounted = true
+    api.providerStatus().then(rows => {
+      if (!mounted) return
+      setProviders(rows)
+      const original = rows.find(row => row.name === job?.provider && row.available)
+      const local = rows.find(row => row.name === 'ollama' && row.available)
+      setProvider(job?.highlight_mode === 'visual' ? 'visual' : original?.name ?? local?.name ?? (job?.source?.has_video ? 'visual' : ''))
+    }).catch(error => { if (mounted) setActionError(error) })
+    return () => { mounted = false }
+  }, [canRetry, needsHighlights, job?.provider, job?.id])
   const [cancelling, setCancelling] = useState(false)
   const [actionError, setActionError] = useState<Error | null>(null)
 
@@ -51,11 +68,13 @@ export function JobProgress() {
 
   const retry = async () => {
     setActionError(null)
+    setRetrying(true)
     try {
-      await api.retryJob(job.id)
+      await api.retryJob(job.id, needsHighlights ? provider : undefined)
       window.location.reload()
     } catch (err) {
       setActionError(err as Error)
+      setRetrying(false)
     }
   }
 
@@ -71,12 +90,12 @@ export function JobProgress() {
             <p className="numeric mt-2 text-xs text-ink-500">
               {formatDuration(job.source.duration_s)}
               {job.source.width ? ` · ${job.source.width}×${job.source.height}` : ''} ·{' '}
-              {job.provider}
+              {job.highlight_mode === 'visual' ? 'Visual highlights' : job.provider}
             </p>
           )}
         </div>
 
-        <div className="flex items-baseline gap-8">
+        <div className="flex flex-wrap items-baseline gap-6">
           <span className="numeric font-display text-[clamp(2.5rem,6vw,4rem)] leading-none text-sodium-500">
             {percent}
             <span className="text-2xl text-ink-600">%</span>
@@ -86,11 +105,21 @@ export function JobProgress() {
               {cancelling ? 'Cancelling…' : 'Cancel'}
             </button>
           )}
-          {(job.status === 'failed' || job.status === 'cancelled') && (
-            <button onClick={retry} className="btn btn-primary">
-              Retry
+          {canRetry && <div className="ac-retry-controls">
+            {needsHighlights && <label>Highlight method
+              <select className="field" value={provider} onChange={event => setProvider(event.target.value)} disabled={retrying}>
+                <option value="">Choose a method</option>
+                {job.source?.has_video && <option value="visual">Visual highlights · local, captions off</option>}
+                {providers.map(row => <option key={row.name} value={row.name} disabled={!row.available}>
+                  {row.name === 'ollama' ? 'Ollama · local' : row.name}{row.available ? '' : ' · unavailable'}
+                </option>)}
+              </select>
+            </label>}
+            <button onClick={retry} disabled={retrying || (needsHighlights && !provider)} className="btn btn-primary">
+              {retrying ? 'Retrying…' : 'Retry'}
             </button>
-          )}
+            {needsHighlights && provider !== 'visual' && <Link className="btn btn-ghost" to="/settings">Provider settings</Link>}
+          </div>}
           {job.status === 'done' && (
             <button onClick={() => navigate(`/jobs/${job.id}/clips`)} className="btn btn-primary">
               Review clips
@@ -130,6 +159,12 @@ export function JobProgress() {
                 : index === activeIndex && job.status === 'running'
                   ? 'active'
                   : 'pending'
+
+          const captionFree = job.captions_enabled === false || job.source?.has_audio === false
+          let note: string = stage.note
+          if (stage.key === 'transcribe' && (job.source?.has_audio === false || (captionFree && job.highlight_mode === 'visual'))) note = 'Transcription skipped'
+          if (stage.key === 'captions' && captionFree) note = 'Captions off'
+          if (stage.key === 'highlights' && job.highlight_mode === 'visual') note = 'Ranking motion and scene changes locally'
 
           const fraction =
             state === 'done' ? 1 : state === 'active' ? (progress?.stageProgress ?? 0) : 0
@@ -173,8 +208,8 @@ export function JobProgress() {
                         ? 'cancelled here'
                         : 'failed here'
                       : state === 'active'
-                        ? (progress?.message ?? stage.note)
-                        : stage.note}
+                        ? (progress?.message ?? note)
+                        : note}
                   </span>
                 </div>
 

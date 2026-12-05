@@ -178,13 +178,15 @@ def probe(path: Path) -> MediaInfo:
     streams = data.get("streams", [])
     fmt = data.get("format", {})
 
-    video = next((s for s in streams if s.get("codec_type") == "video"), None)
+    video = next(
+        (
+            s
+            for s in streams
+            if s.get("codec_type") == "video" and not s.get("disposition", {}).get("attached_pic")
+        ),
+        None,
+    )
     audio = next((s for s in streams if s.get("codec_type") == "audio"), None)
-
-    # Cover art in an audio file shows up as a video stream; a still image is
-    # not something we can reframe, so don't count it as video.
-    if video is not None and video.get("disposition", {}).get("attached_pic"):
-        video = None
 
     info = MediaInfo(
         path=path,
@@ -195,14 +197,29 @@ def probe(path: Path) -> MediaInfo:
     )
 
     if video is not None:
-        info.width = _as_int(video.get("width"))
-        info.height = _as_int(video.get("height"))
+        info.width, info.height = display_dimensions(video)
         info.fps = _parse_fps(video.get("avg_frame_rate") or video.get("r_frame_rate"))
         info.video_codec = video.get("codec_name")
     if audio is not None:
         info.audio_codec = audio.get("codec_name")
 
     return info
+
+
+def display_dimensions(stream: dict) -> tuple[int | None, int | None]:
+    """Decode in FFmpeg's display orientation, including quarter-turn phone movies."""
+    width, height = _as_int(stream.get("width")), _as_int(stream.get("height"))
+    rotation = next(
+        (item["rotation"] for item in stream.get("side_data_list", []) if "rotation" in item),
+        stream.get("tags", {}).get("rotate", 0),
+    )
+    try:
+        angle = float(rotation) % 360
+    except (TypeError, ValueError):
+        angle = 0
+    if abs(angle - 90) < 0.01 or abs(angle - 270) < 0.01:
+        return height, width
+    return width, height
 
 
 def _as_int(value: object) -> int | None:

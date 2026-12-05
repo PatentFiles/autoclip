@@ -141,6 +141,7 @@ class Clip:
     status: ClipStatus = "candidate"
     user_trimmed: bool = False
     created_at: str = field(default_factory=utcnow)
+    watermark: str = ""
 
     @property
     def duration_s(self) -> float:
@@ -162,6 +163,7 @@ class Clip:
             reason=row["reason"],
             status=row["status"],
             user_trimmed=bool(row["user_trimmed"]),
+            watermark=row["watermark"],
             created_at=row["created_at"],
         )
 
@@ -195,9 +197,14 @@ class Export:
     style: str = "bold_pop"
     size_bytes: int = 0
     created_at: str = field(default_factory=utcnow)
+    base_export_id: str | None = None
+    intro_name: str | None = None
+    watermark: str = ""
 
     @classmethod
     def from_row(cls, row: sqlite3.Row) -> Export:
+        # sqlite3.Row membership tests values, so inspect its column names explicitly.
+        columns = row.keys()
         return cls(
             id=row["id"],
             clip_id=row["clip_id"],
@@ -206,4 +213,7 @@ class Export:
             style=row["style"],
             size_bytes=row["size_bytes"],
             created_at=row["created_at"],
+            base_export_id=row["base_export_id"] if "base_export_id" in columns else None,
+            watermark=row["watermark"],
+            intro_name=row["intro_name"] if "intro_name" in columns else None,
         )

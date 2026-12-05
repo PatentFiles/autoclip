@@ -1,0 +1,228 @@
+/* Shared rhythm for desktop pages. Keep compact controls inside their own section. */
+.studio-page {
+  display: grid;
+  gap: 24px;
+  min-width: 0;
+  align-content: start;
+}
+.studio-page > header {
+  display: grid;
+  gap: 6px;
+}
+.studio-page > header h1,
+.studio-page > header p,
+.studio-page > h1 {
+  margin: 0;
+}
+.studio-page .ac-panel.ac-form {
+  gap: 18px;
+  min-width: 0;
+}
+.studio-page .ac-panel > :is(h2, p),
+.studio-page .studio-item p,
+.studio-page .studio-destination,
+.studio-page .studio-item {
+  margin: 0;
+}
+.studio-page .ac-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px 12px;
+  flex-wrap: wrap;
+}
+.studio-page .ac-form-row {
+  gap: 12px 16px;
+}
+.studio-page .ac-form > :is(label, fieldset, details),
+.studio-page .ac-form-row > label {
+  min-width: 0;
+}
+.studio-page
+  :is(input:not([type='checkbox']):not([type='radio']), select, textarea) {
+  max-width: 100%;
+}
+.studio-page .ac-form details[open] > :not(summary) {
+  margin-top: 12px;
+}
+.studio-page .studio-destination.queue-destination {
+  display: grid;
+  grid-template-columns: minmax(150px, 1fr) minmax(250px, 2fr) auto;
+  align-items: center;
+  gap: 16px;
+  padding: 16px;
+}
+.queue-identity {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.queue-identity small,
+.studio-page header p {
+  color: var(--ac-muted);
+}
+.queue-fields {
+  min-width: 0;
+}
+.queue-fields:empty {
+  display: block;
+}
+.queue-fields .ac-form-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(155px, 100%), 1fr));
+}
+.studio-page .studio-choices {
+  gap: 10px 18px;
+}
+.studio-page .studio-choices label,
+.studio-page .studio-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+}
+.studio-page .receipt-card,
+.studio-page .delivery-review {
+  display: grid;
+  gap: 10px;
+  padding: 16px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--ac-border);
+  border-radius: 8px;
+}
+.studio-page .receipt-card p,
+.studio-page .delivery-review p {
+  margin: 0;
+}
+.release-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding-block: 6px;
+}
+.studio-page .btn {
+  max-width: 100%;
+}
+.ac-panel fieldset {
+  min-width: 0;
+}
+@media (max-width: 850px) {
+  .studio-page .studio-destination.queue-destination {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .queue-fields:not(:empty) {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .queue-fields:empty {
+    display: none;
+  }
+}
+@media (max-width: 600px) {
+  .studio-page {
+    gap: 18px;
+  }
+  .studio-page .studio-destination.queue-destination {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .queue-destination .btn {
+    justify-self: start;
+  }
+  .studio-page .ac-toolbar {
+    gap: 10px;
+  }
+  .release-actions {
+    align-items: flex-start;
+  }
+  .studio-page .ac-form-row > label {
+    flex-basis: 100%;
+  }
+  .studio-page .receipt-card {
+    padding: 12px;
+  }
+}
+
+.library-mode,
+.library-pager {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-block: 8px 20px;
+}
+.library-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(235px, 100%), 1fr));
+  gap: 18px;
+}
+.library-card {
+  min-width: 0;
+  border: 1px solid var(--ac-border);
+  background: var(--ac-panel);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.library-poster {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 16/9;
+  background: #111113;
+}
+.library-poster img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.library-poster small {
+  position: absolute;
+  bottom: 8px;
+  right: 8px;
+  background: #171719e8;
+  border-radius: 4px;
+  color: #fff;
+  padding: 2px 6px;
+}
+.library-copy {
+  padding: 14px;
+  display: grid;
+  gap: 8px;
+}
+.library-copy > a {
+  font-size: 12px;
+  color: var(--ac-muted);
+}
+.library-copy h2 {
+  font-size: 16px;
+  line-height: 1.4;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.library-copy form,
+.library-copy label {
+  display: grid;
+  gap: 8px;
+}
+.library-copy .ac-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.ac-source-grid .ac-drive-link {
+  grid-column: auto;
+}
+.ac-page-heading {
+  column-gap: 16px;
+  row-gap: 12px;
+  flex-wrap: wrap;
+}
+.ac-page-heading .ac-toolbar,
+.ac-drive-selection-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+}

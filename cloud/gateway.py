@@ -1,0 +1,71 @@
+"""The only component holding Supabase storage service credentials."""
+
+import os
+from urllib.parse import parse_qs, quote, urlsplit
+
+import httpx
+from fastapi import HTTPException
+
+
+def origin():
+    return os.environ["SUPABASE_URL"].rstrip("/")
+
+
+def identity(token):
+    try:
+        res = httpx.get(
+            origin() + "/auth/v1/user",
+            headers={
+                "apikey": os.environ["SUPABASE_PUBLISHABLE_KEY"],
+                "Authorization": "Bearer " + token,
+            },
+            timeout=8,
+        )
+    except httpx.TransportError as exc:
+        raise HTTPException(503, "Account verification is temporarily unavailable.") from exc
+    if res.status_code in (401, 403):
+        raise HTTPException(401, "Sign in again.")
+    if not res.is_success:
+        raise HTTPException(503, "Account verification is temporarily unavailable.")
+    return res.json()["id"]
+
+
+def headers():
+    key = os.environ["SUPABASE_SERVER_KEY"]
+    result = {"apikey": key}
+    if key.startswith("ey"):
+        result["Authorization"] = "Bearer " + key
+    return result
+
+
+def signed(path, *, upload=False, ttl=3600):
+    prefix = "/object/upload/sign/" if upload else "/object/sign/"
+    api = origin() + "/storage/v1"
+    response = httpx.post(
+        api + prefix + "autoclip-media/" + quote(path, safe="/"),
+        headers=headers(),
+        json={} if upload else {"expiresIn": ttl},
+        timeout=15,
+    )
+    if not response.is_success:
+        raise RuntimeError("Private storage could not issue a media ticket.")
+    data = response.json()
+    relative = data.get("url") if upload else data.get("signedURL")
+    parsed = urlsplit(relative)
+    if parsed.netloc or not parsed.path.startswith("/object/"):
+        raise RuntimeError("Unexpected storage ticket.")
+    token = parse_qs(parsed.query).get("token", [""])[0]
+    if not token:
+        raise RuntimeError("Storage ticket missing token.")
+    return api + relative, token
+
+
+def store_image(path, raw):
+    response = httpx.post(
+        origin() + "/storage/v1/object/autoclip-media/" + quote(path, safe="/"),
+        content=raw,
+        headers={**headers(), "Content-Type": "image/png"},
+        timeout=45,
+    )
+    if not response.is_success:
+        raise RuntimeError("Unable to save generated image.")

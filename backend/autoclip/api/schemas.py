@@ -12,6 +12,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from ..config import ProviderName
 from ..db import models
 
 
@@ -59,7 +60,8 @@ class YouTubeIngestIn(BaseModel):
 class JobSettingsIn(BaseModel):
     """Per-job overrides. Anything omitted falls back to saved settings."""
 
-    provider: str | None = None
+    provider: ProviderName | None = None
+    highlight_mode: Literal["speech", "visual"] | None = None
     whisper_model: str | None = None
     language: str | None = None
     diarization: bool | None = None
@@ -83,6 +85,9 @@ class JobOut(BaseModel):
     progress: float
     error: str | None = None
     provider: str
+    highlight_mode: Literal["speech", "visual"] = "speech"
+    captions_enabled: bool = True
+    original_ratio: str = "9:16"
     created_at: str
     updated_at: str
     started_at: str | None = None
@@ -99,6 +104,9 @@ class JobOut(BaseModel):
             progress=job.progress,
             error=job.error,
             provider=job.provider,
+            highlight_mode=job.settings.get("clips", {}).get("highlight_mode", "speech"),
+            original_ratio=job.settings.get("export", {}).get("ratio", "9:16"),
+            captions_enabled=job.settings.get("export", {}).get("caption_style") != "none",
             created_at=job.created_at,
             updated_at=job.updated_at,
             started_at=job.started_at,
@@ -122,6 +130,9 @@ class ExportOut(BaseModel):
     size_bytes: int
     created_at: str
     download_url: str
+    base_export_id: str | None = None
+    intro_name: str | None = None
+    watermark: str = ""
 
     @classmethod
     def of(cls, export: models.Export) -> ExportOut:
@@ -133,6 +144,9 @@ class ExportOut(BaseModel):
             size_bytes=export.size_bytes,
             created_at=export.created_at,
             download_url=f"/api/exports/{export.id}/download",
+            base_export_id=export.base_export_id,
+            intro_name=export.intro_name,
+            watermark=export.watermark,
         )
 
 
@@ -151,6 +165,7 @@ class ClipOut(BaseModel):
     reason: str
     status: str
     user_trimmed: bool
+    watermark: str = ""
     caption_style: str = "bold_pop"
     ratio: str = "9:16"
     exports: list[ExportOut] = Field(default_factory=list)
@@ -178,6 +193,7 @@ class ClipOut(BaseModel):
             reason=clip.reason,
             status=clip.status,
             user_trimmed=clip.user_trimmed,
+            watermark=clip.watermark,
             caption_style=edit.caption_style if edit else "bold_pop",
             ratio=edit.ratio if edit else "9:16",
             exports=[ExportOut.of(e) for e in (exports or [])],
@@ -185,6 +201,7 @@ class ClipOut(BaseModel):
 
 
 class ClipPatchIn(BaseModel):
+    watermark: str | None = Field(default=None, max_length=64)
     start_s: float | None = Field(default=None, ge=0)
     end_s: float | None = Field(default=None, gt=0)
     title: str | None = None
@@ -196,11 +213,11 @@ class CaptionPatchIn(BaseModel):
 
     words: list[WordOut] | None = None
     caption_style: str | None = None
-    ratio: Literal["9:16", "1:1", "16:9"] | None = None
+    ratio: Literal["9:16", "1:1", "16:9", "source"] | None = None
 
 
 class ExportRequestIn(BaseModel):
-    ratio: Literal["9:16", "1:1", "16:9"] = "9:16"
+    ratio: Literal["9:16", "1:1", "16:9", "source"] = "9:16"
     style: str = "bold_pop"
     write_srt: bool = False
 
