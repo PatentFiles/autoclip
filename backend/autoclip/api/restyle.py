@@ -1,4 +1,5 @@
 """Local scene restyling, thumbnail rendering and durable render history."""
+
 from __future__ import annotations
 
 import io
@@ -13,8 +14,8 @@ from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query, Response
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field
 from PIL import Image, ImageDraw
+from pydantic import BaseModel, Field
 
 from .. import paths
 from ..db import connection, store
@@ -43,9 +44,9 @@ class Options(BaseModel):
     preset: str = "paper"
     engine: Literal["local", "comfy", "motion"] = "local"
     prompt: str = Field(default="", max_length=3600)
-    seed: int | None = Field(default=None, ge=0, le=2**53-1)
+    seed: int | None = Field(default=None, ge=0, le=2**53 - 1)
     cloud_confirmed: bool = False
-    resolution: Literal["480p","720p"] = "480p"
+    resolution: Literal["480p", "720p"] = "480p"
     model: str = Field(default="", max_length=240)
     start: float = Field(default=0, ge=0, allow_inf_nan=False)
     end: float | None = Field(default=None, gt=0, allow_inf_nan=False)
@@ -77,7 +78,7 @@ def load(directory):
         try:
             item = json.loads((directory / "render.json").read_text(encoding="utf-8"))
         except FileNotFoundError:
-            raise HTTPException(404, "Render not found.")
+            raise HTTPException(404, "Render not found.") from None
         if item["state"] in {"queued", "running"} and item.get("session") != _session:
             message = "AutoClip closed before this render finished."
             if item.get("model") == "higgsfield-kling-flash":
@@ -120,21 +121,50 @@ def work(directory, item, options, source, cancel):
         model = options.model if options.engine == "comfy" else None
         if options.engine == "motion":
             from ..pipeline import cinema_motion
-            direction = cinema_motion.composition(options.prompt,options.preset)
+
+            direction = cinema_motion.composition(options.prompt, options.preset)
             if options.model == "higgsfield-kling-flash":
                 from ..pipeline import cinema_cloud
-                cinema_cloud.render_scene(Path(source.path), staging, start=options.start, end=item["end"],
-                                          prompt=direction, progress=progress, cancelled=cancel.is_set,
-                                          receipt_dir=directory)
+
+                cinema_cloud.render_scene(
+                    Path(source.path),
+                    staging,
+                    start=options.start,
+                    end=item["end"],
+                    prompt=direction,
+                    progress=progress,
+                    cancelled=cancel.is_set,
+                    receipt_dir=directory,
+                )
             else:
-                cinema_motion.render_scene(Path(source.path), staging, start=options.start, end=item["end"],
-                                           prompt=direction, model=options.model, seed=item["seed"], resolution=options.resolution,
-                                           progress=progress, cancelled=cancel.is_set)
+                cinema_motion.render_scene(
+                    Path(source.path),
+                    staging,
+                    start=options.start,
+                    end=item["end"],
+                    prompt=direction,
+                    model=options.model,
+                    seed=item["seed"],
+                    resolution=options.resolution,
+                    progress=progress,
+                    cancelled=cancel.is_set,
+                )
         elif options.kind == "thumbnail":
-            render.render_image(Path(source.path), staging, options.start, options.preset, model, options.headline)
+            render.render_image(
+                Path(source.path), staging, options.start, options.preset, model, options.headline
+            )
         else:
-            render.render_video(Path(source.path), staging, options.start, item["end"], source.duration_s,
-                                options.preset, model, progress, cancel.is_set)
+            render.render_video(
+                Path(source.path),
+                staging,
+                options.start,
+                item["end"],
+                source.duration_s,
+                options.preset,
+                model,
+                progress,
+                cancel.is_set,
+            )
         if cancel.is_set():
             raise InterruptedError("Render cancelled.")
         staging.replace(outfile)
@@ -152,15 +182,25 @@ def work(directory, item, options, source, cancel):
 
 @router.get("/presets")
 def presets():
-    return [{"id": key, "name": value[0], "description": value[1].partition(" • ")[2],
-             "reference": value[1].partition(" • ")[0]} for key, value in render.PRESETS.items()]
+    return [
+        {
+            "id": key,
+            "name": value[0],
+            "description": value[1].partition(" • ")[2],
+            "reference": value[1].partition(" • ")[0],
+        }
+        for key, value in render.PRESETS.items()
+    ]
 
 
 @router.get("/motion-presets")
 def motion_presets():
     from ..pipeline.cinema_motion import STYLES
-    return [{"id":key,"name":name,"description":about,"default_prompt":prompt}
-            for key,(name,about,prompt) in STYLES.items()]
+
+    return [
+        {"id": key, "name": name, "description": about, "default_prompt": prompt}
+        for key, (name, about, prompt) in STYLES.items()
+    ]
 
 
 @router.get("/models")
@@ -182,18 +222,22 @@ def check_model(payload: ModelCheck):
     frame = Image.new("RGB", (256, 256), "#d7b998")
     ImageDraw.Draw(frame).ellipse((44, 58, 198, 212), fill="#417074")
     try:
-        output = local_cover.generate(frame, payload.model, "simple two-tone clay sculpture",
-                                      seed=31, denoise=.5, steps=4)
+        output = local_cover.generate(
+            frame, payload.model, "simple two-tone clay sculpture", seed=31, denoise=0.5, steps=4
+        )
         if output.size != frame.size:
             raise ValueError("ComfyUI returned an invalid test image.")
         return {"verified": True, "model": payload.model}
     except Exception as exc:
-        raise HTTPException(422, str(exc) or "ComfyUI could not run the selected checkpoint.") from exc
+        raise HTTPException(
+            422, str(exc) or "ComfyUI could not run the selected checkpoint."
+        ) from exc
 
 
 @router.get("/source/{key}/candidates")
 def candidates(key: str):
     from ..pipeline.media_art import ranked_frames
+
     source = source_for(key)
     try:
         return ranked_frames(Path(source.path))
@@ -214,11 +258,14 @@ def scenes(key: str):
 def cuts(key: str):
     source_for(key)
     with connection() as db:
-        rows = db.execute("""
+        rows = db.execute(
+            """
             SELECT c.id, c.title, c.start_s AS start, c.end_s AS end FROM clips c
             JOIN jobs j ON j.id = c.job_id
             WHERE j.source_id=? AND c.status != 'discarded' ORDER BY c.start_s
-        """, (key,)).fetchall()
+        """,
+            (key,),
+        ).fetchall()
     return [dict(row) for row in rows]
 
 
@@ -233,7 +280,11 @@ def frame(key: str, second: float = Query(0, ge=0, allow_inf_nan=False), preset:
         image.thumbnail((896, 640))
         buf = io.BytesIO()
         image.save(buf, "JPEG", quality=85)
-        return Response(buf.getvalue(), media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
+        return Response(
+            buf.getvalue(),
+            media_type="image/jpeg",
+            headers={"Cache-Control": "private, max-age=3600"},
+        )
     except Exception as exc:
         raise HTTPException(422, f"Frame unavailable: {exc}") from exc
 
@@ -245,31 +296,48 @@ def create(options: Options):
     if options.start >= end:
         raise HTTPException(422, "Select a range inside the source.")
     if options.engine == "motion":
+        from ..pipeline.cinema_motion import MODELS, STYLES
         from .cinema import require_engine
-        from ..pipeline.cinema_motion import STYLES, MODELS
+
         if options.kind != "video" or options.preset not in STYLES:
-            raise HTTPException(422,"Choose a video generation style.")
-        if options.model not in {*MODELS,"higgsfield-kling-flash"}:
-            raise HTTPException(422,"Choose an available video generation model.")
+            raise HTTPException(422, "Choose a video generation style.")
+        if options.model not in {*MODELS, "higgsfield-kling-flash"}:
+            raise HTTPException(422, "Choose an available video generation model.")
         if options.model == "higgsfield-kling-flash" and not options.cloud_confirmed:
-            raise HTTPException(422,"Confirm the estimated cloud charge and source upload before generating.")
+            raise HTTPException(
+                422, "Confirm the estimated cloud charge and source upload before generating."
+            )
         if options.resolution == "720p" and options.model != "wan-vace-14b":
             raise HTTPException(422, "The local 720p profile requires Wan VACE 14B.")
-        require_engine("motion",options.model)
+        require_engine("motion", options.model)
     elif options.preset not in render.PRESETS:
-        raise HTTPException(422,"Select an available style.")
+        raise HTTPException(422, "Select an available style.")
     if options.engine == "comfy":
         if options.preset == "original":
             raise HTTPException(422, "Choose a style for neural rendering.")
         if not options.model or options.model not in models()["models"]:
-            raise HTTPException(422, "Start local ComfyUI and select an installed SD 1.5 or SDXL checkpoint.")
+            raise HTTPException(
+                422, "Start local ComfyUI and select an installed SD 1.5 or SDXL checkpoint."
+            )
     key = new_id()
     directory = folder() / key
     directory.mkdir(parents=True)
-    record = {**options.model_dump(), "end": end, "id": key, "title": source.title,
-              "state": "queued", "progress": 0, "created": utcnow(), "session": _session}
+    record = {
+        **options.model_dump(),
+        "end": end,
+        "id": key,
+        "title": source.title,
+        "state": "queued",
+        "progress": 0,
+        "created": utcnow(),
+        "session": _session,
+    }
     if options.engine == "motion":
-        record["seed"] = (secrets.randbits(53) if options.seed is None else options.seed) if options.model != "higgsfield-kling-flash" else None
+        record["seed"] = (
+            (secrets.randbits(53) if options.seed is None else options.seed)
+            if options.model != "higgsfield-kling-flash"
+            else None
+        )
     cancel = threading.Event()
     with _lock:
         persist(directory, record)
@@ -298,30 +366,31 @@ class ResumeCloud(BaseModel):
     cloud_confirmed: bool = False
 
 
-@router.post("/renders/{key}/resume",status_code=202)
+@router.post("/renders/{key}/resume", status_code=202)
 def resume(key: str, consent: ResumeCloud):
     """Continue exactly this paid job and its saved receipts after explicit confirmation."""
     if not consent.cloud_confirmed:
-        raise HTTPException(422,"Confirm the possible cloud charge before resuming.")
+        raise HTTPException(422, "Confirm the possible cloud charge before resuming.")
     directory = render_dir(key)
     record = load(directory)
     if record.get("engine") != "motion" or record.get("model") != "higgsfield-kling-flash":
-        raise HTTPException(409,"Choose a hosted video generation job to resume.")
-    options = Options.model_validate({**record,"cloud_confirmed":True})
+        raise HTTPException(409, "Choose a hosted video generation job to resume.")
+    options = Options.model_validate({**record, "cloud_confirmed": True})
     source = source_for(options.source_id)
     from .cinema import require_engine
-    require_engine("motion",options.model)
+
+    require_engine("motion", options.model)
     # A second click, or another open tab, must never start another provider request
     # while the first resume is running. The receipt directory survives restarts.
     with _lock:
         record = load(directory)
-        if record["state"] not in {"failed","interrupted","cancelled"} or key in _cancel:
-            raise HTTPException(409,"This render is already running or complete.")
-        record.update(state="queued",error="",session=_session,progress=0,cloud_confirmed=True)
-        persist(directory,record)
-        event=threading.Event()
-        _cancel[key]=event
-        _pool.submit(work,directory,dict(record),options,source,event)
+        if record["state"] not in {"failed", "interrupted", "cancelled"} or key in _cancel:
+            raise HTTPException(409, "This render is already running or complete.")
+        record.update(state="queued", error="", session=_session, progress=0, cloud_confirmed=True)
+        persist(directory, record)
+        event = threading.Event()
+        _cancel[key] = event
+        _pool.submit(work, directory, dict(record), options, source, event)
     return record
 
 
@@ -332,9 +401,12 @@ def file(key: str, download: bool = False):
     path = artifact(directory, item["kind"])
     if item["state"] != "done" or not path.is_file():
         raise HTTPException(404, "This render has no completed output.")
-    name = re.sub(r'[^\w .-]', '', item['title']).strip()[:90] or "AutoClip"
-    return FileResponse(path, media_type="image/jpeg" if item["kind"] == "thumbnail" else "video/mp4",
-                        filename=f"{name}-{item['preset']}{path.suffix}" if download else None)
+    name = re.sub(r"[^\w .-]", "", item["title"]).strip()[:90] or "AutoClip"
+    return FileResponse(
+        path,
+        media_type="image/jpeg" if item["kind"] == "thumbnail" else "video/mp4",
+        filename=f"{name}-{item['preset']}{path.suffix}" if download else None,
+    )
 
 
 @router.post("/renders/{key}/vault")
@@ -346,6 +418,7 @@ def save_to_vault(key: str):
     if item["state"] != "done" or item["kind"] != "video" or not output.is_file():
         raise HTTPException(422, "Finish rendering a video before saving it to the clip library.")
     from ..pipeline.cinema_motion import STYLES
+
     styles = STYLES if item.get("engine") == "motion" else render.PRESETS
     title = f"{item['title']} – {styles[item['preset']][0]}"
     return register_video_in_vault(key, output, title)
@@ -366,24 +439,64 @@ def register_video_in_vault(key: str, output: Path, title: str):
     # Each render owns an idempotent linked set of rows, one ID across tables.
     # A failed statement rolls back all four rows. Queue and vault see the same export.
     with connection() as db:
-        db.execute("""INSERT INTO sources(id,type,filename,path,title,duration_s,width,height,
+        db.execute(
+            """INSERT INTO sources(id,type,filename,path,title,duration_s,width,height,
                       fps,has_audio,has_video,created_at) VALUES(?,'upload',?,?,?,?,?,?,?,?,1,?)
                       ON CONFLICT(id) DO NOTHING""",
-                   (key, output.name, str(output), title, info.duration_s, info.width, info.height,
-                    info.fps, info.has_audio, stamp))
-        db.execute("""INSERT INTO jobs(id,source_id,status,current_stage,progress,provider,settings_json,
-                      created_at,updated_at,finished_at) VALUES(?,?,'done','export',1,'local',?,?,?,?)
-                      ON CONFLICT(id) DO NOTHING""",
-                   (key, key, json.dumps({"clips": {"highlight_mode": "visual"}, "export": {"caption_style": "none"}}),
-                    stamp, stamp, stamp))
-        db.execute("""INSERT INTO clips(id,job_id,rank,start_s,end_s,title,status,created_at)
+            (
+                key,
+                output.name,
+                str(output),
+                title,
+                info.duration_s,
+                info.width,
+                info.height,
+                info.fps,
+                info.has_audio,
+                stamp,
+            ),
+        )
+        db.execute(
+            (
+                "INSERT INTO jobs(id,source_id,status,current_stage,progress,provider,"
+                "settings_json,\n                      created_at,updated_at,"
+                "finished_at) VALUES(?,?,'done','export',1,'local',?,?,?,?)\n          "
+                "            ON CONFLICT(id) DO "
+                "NOTHING"
+            ),
+            (
+                key,
+                key,
+                json.dumps(
+                    {"clips": {"highlight_mode": "visual"}, "export": {"caption_style": "none"}}
+                ),
+                stamp,
+                stamp,
+                stamp,
+            ),
+        )
+        db.execute(
+            """INSERT INTO clips(id,job_id,rank,start_s,end_s,title,status,created_at)
                       VALUES(?,?,1,0,?,?,'exported',?) ON CONFLICT(id) DO NOTHING""",
-                   (key, key, info.duration_s, title, stamp))
-        db.execute("""INSERT INTO clip_edits(clip_id,edited_words_json,caption_style,ratio,updated_at)
-                      VALUES(?,'[]','none','source',?) ON CONFLICT(clip_id) DO NOTHING""", (key, stamp))
-        db.execute("""INSERT INTO transcripts(job_id,json_path,source,created_at)
-                      VALUES(?,?,'visual',?) ON CONFLICT(job_id) DO NOTHING""", (key, str(transcript), stamp))
-        db.execute("""INSERT INTO exports(id,clip_id,path,ratio,style,size_bytes,created_at)
-                      VALUES(?,?,?,'source','none',?,?) ON CONFLICT(id) DO UPDATE SET ratio='source'""",
-                   (key, key, str(output), output.stat().st_size, stamp))
+            (key, key, info.duration_s, title, stamp),
+        )
+        db.execute(
+            """INSERT INTO clip_edits(clip_id,edited_words_json,caption_style,ratio,updated_at)
+                      VALUES(?,'[]','none','source',?) ON CONFLICT(clip_id) DO NOTHING""",
+            (key, stamp),
+        )
+        db.execute(
+            """INSERT INTO transcripts(job_id,json_path,source,created_at)
+                      VALUES(?,?,'visual',?) ON CONFLICT(job_id) DO NOTHING""",
+            (key, str(transcript), stamp),
+        )
+        db.execute(
+            (
+                "INSERT INTO exports(id,clip_id,path,ratio,style,size_bytes,"
+                "created_at)\n                      VALUES(?,?,?,'source','none',?,?) "
+                "ON CONFLICT(id) DO UPDATE SET "
+                "ratio='source'"
+            ),
+            (key, key, str(output), output.stat().st_size, stamp),
+        )
     return {"clip_id": key, "export_id": key}

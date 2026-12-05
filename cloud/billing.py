@@ -79,8 +79,12 @@ def checkout(db, uid, product, rid):
     session = stripe("POST", "checkout/sessions", data=data, idem=f"autoclip-{uid}-{product}-{rid}")
     expiry = datetime.fromtimestamp(session["expires_at"], UTC)
     db.execute(
-        """insert into autoclip_private.checkouts values (%s,%s,%s,%s,%s,%s) on conflict(user_id)
-                  do update set product=excluded.product,request_id=excluded.request_id,url=excluded.url,expires_at=excluded.expires_at,session_id=excluded.session_id""",
+        (
+            "insert into autoclip_private.checkouts values (%s,%s,%s,%s,%s,%s) on "
+            "conflict(user_id)\n                  do update set "
+            "product=excluded.product,request_id=excluded.request_id,url=excluded.url,exp"
+            "ires_at=excluded.expires_at,session_id=excluded.session_id"
+        ),
         (uid, product, rid, session["url"], expiry, session["id"]),
     )
     return {"url": session["url"]}
@@ -134,11 +138,17 @@ def adjustment(db, event):
         return
     uid = account["user_id"]
     db.execute(
-        "insert into autoclip_private.payment_adjustments(payment_id,user_id) values(%s,%s) on conflict do nothing",
+        (
+            "insert into autoclip_private.payment_adjustments(payment_id,user_id) "
+            "values(%s,%s) on conflict do nothing"
+        ),
         (payment, uid),
     )
     previous = db.execute(
-        "select * from autoclip_private.payment_adjustments where payment_id=%s and user_id=%s for update",
+        (
+            "select * from autoclip_private.payment_adjustments where payment_id=%s and "
+            "user_id=%s for update"
+        ),
         (payment, uid),
     ).fetchone()
     if not previous:
@@ -149,7 +159,10 @@ def adjustment(db, event):
             event_time == previous["refund_time"] and amount > previous["refunded"]
         ):
             db.execute(
-                "update autoclip_private.payment_adjustments set refunded=%s,refund_time=%s where payment_id=%s",
+                (
+                    "update autoclip_private.payment_adjustments set "
+                    "refunded=%s,refund_time=%s where payment_id=%s"
+                ),
                 (amount, event_time, payment),
             )
     else:
@@ -158,7 +171,10 @@ def adjustment(db, event):
             event_time == previous["dispute_time"] and restored
         ):
             db.execute(
-                "update autoclip_private.payment_adjustments set disputed=%s,dispute_time=%s,restored=%s where payment_id=%s",
+                (
+                    "update autoclip_private.payment_adjustments set "
+                    "disputed=%s,dispute_time=%s,restored=%s where payment_id=%s"
+                ),
                 (0 if restored else int(obj["amount"]), event_time, restored, payment),
             )
     store.apply_adjustment(db, uid, payment)

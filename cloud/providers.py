@@ -80,7 +80,8 @@ def source_file(client, job, target):
 
 
 def muted_upload(client, job, key):
-    # User chooses maximum billable seconds. Only this slice, with sound removed, goes to Higgsfield.
+    # User chooses maximum billable seconds. Only this slice, with sound removed,
+    # goes to Higgsfield.
     with tempfile.TemporaryDirectory() as work:
         root = Path(work)
         source = root / "source"
@@ -90,7 +91,11 @@ def muted_upload(client, job, key):
         w, h = {"9:16": (720, 1280), "16:9": (1280, 720), "1:1": (720, 720)}[
             job["payload"]["aspect"]
         ]
-        filt = f"fps=24,scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,tpad=stop_mode=clone:stop_duration={secs}"
+        filt = (
+            f"fps=24,scale={w}:{h}:force_original_aspect_ratio=decrease,"
+            f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,"
+            f"tpad=stop_mode=clone:stop_duration={secs}"
+        )
         ff(
             "-protocol_whitelist",
             "file,pipe",

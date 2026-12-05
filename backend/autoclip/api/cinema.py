@@ -30,29 +30,61 @@ PRESETS = {
     "wan-vace-1.3b": (
         "Wan VACE 1.3B",
         None,
-        "480p source-guided redraw. A GeForce RTX 3060 12 GB is an example starting point for testing with offloading.",
-        "ComfyUI publishes no fixed VRAM minimum for VACE. The 12 GB figure is a planning estimate. Actual usage depends on the shot and offloading.",
+        (
+            "480p source-guided redraw. A GeForce RTX 3060 12 GB is an example "
+            "starting point for testing with "
+            "offloading."
+        ),
+        (
+            "ComfyUI publishes no fixed VRAM minimum for VACE. The 12 GB figure is "
+            "a planning estimate. Actual usage depends on the shot and "
+            "offloading."
+        ),
         COMFY_VACE,
     ),
     "wan-vace-14b": (
         "Wan VACE 14B",
         None,
-        "Higher-detail redraw. A 24–32 GB-class GPU with model offloading is a practical test target.",
-        "No fixed VACE minimum is published. The FP16 diffusion file alone is 34.7 GB on disk. Even a 32 GB card can need offloading.",
+        (
+            "Higher-detail redraw. A 24–32 GB-class GPU with model offloading is a "
+            "practical test "
+            "target."
+        ),
+        (
+            "No fixed VACE minimum is published. The FP16 diffusion file alone is "
+            "34.7 GB on disk. Even a 32 GB card can need "
+            "offloading."
+        ),
         COMFY_VACE,
     ),
     "wan21_t2v_1_3b": (
         "Wan 2.1 T2V 1.3B",
         8.19,
-        "Wan reports 8.19 GB VRAM for its 480p text-to-video workflow. An RTX 3060 12 GB gives additional headroom.",
-        "The upstream reference is for Wan’s own inference code. Free memory, frames and offloading affect the result in ComfyUI.",
+        (
+            "Wan reports 8.19 GB VRAM for its 480p text-to-video workflow. An RTX "
+            "3060 12 GB gives additional "
+            "headroom."
+        ),
+        (
+            "The upstream reference is for Wan’s own inference code. Free memory, "
+            "frames and offloading affect the result in "
+            "ComfyUI."
+        ),
         COMFY_WAN21,
     ),
     "wan22_ti2v_5b": (
         "Wan 2.2 TI2V 5B",
         8,
-        "ComfyUI expects its native offloaded 5B workflow to fit an 8 GB GPU. Wan’s own reference command calls for 24 GB.",
-        "The 8 GB target relies on system RAM and offloading. A 24 GB-class card is a stronger starting point for longer music videos.",
+        (
+            "ComfyUI expects its native offloaded 5B workflow to fit an 8 GB GPU. "
+            "Wan’s own reference command calls for 24 "
+            "GB."
+        ),
+        (
+            "The 8 GB target relies on system RAM and offloading. A 24 GB-class "
+            "card is a stronger starting point for longer music "
+            "videos."
+        ),
         COMFY_WAN22,
     ),
 }
@@ -138,7 +170,11 @@ def local_hardware(stats=None):
                 "powershell.exe",
                 "-NoProfile",
                 "-Command",
-                "(Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty Name) -join ', '",
+                (
+                    "(Get-CimInstance Win32_VideoController | Select-Object "
+                    "-ExpandProperty Name) -join ', "
+                    "'"
+                ),
             ]
         )
         if label:
@@ -264,9 +300,21 @@ def make_status():
                     "setup_url": url,
                     "official_sources": [url, WAN22 if "wan22" in model else WAN21],
                     "setup_steps": [
-                        "Install current ComfyUI with GPU support on this computer. Start it on loopback port 8188.",
-                        "Select your ComfyUI models folder below to install the verified files, or place each linked file in its named subfolder.",
-                        "Refresh the node/model list in ComfyUI, then refresh readiness. Try a single shot before a full sequence.",
+                        (
+                            "Install current ComfyUI with GPU support on this computer. Start it "
+                            "on loopback port "
+                            "8188."
+                        ),
+                        (
+                            "Select your ComfyUI models folder below to install the verified files,"
+                            " or place each linked file in its named "
+                            "subfolder."
+                        ),
+                        (
+                            "Refresh the node/model list in ComfyUI, then refresh readiness. Try a "
+                            "single shot before a full "
+                            "sequence."
+                        ),
                     ],
                     "assets": assets,
                     "examples_url": "https://ali-vilab.github.io/VACE-Page/"
@@ -286,8 +334,14 @@ def make_status():
                 "name": "Kling 4.0 Flash · Higgsfield",
                 "hosted": True,
                 "ready": saved,
-                "requirements": "Higgsfield API credentials and API credits. No local GPU requirement.",
-                "reason": "API key saved. Account access and available credit are checked by the provider when you submit."
+                ("requirements"): (
+                    "Higgsfield API credentials and API credits. No local GPU requirement."
+                ),
+                ("reason"): (
+                    "API key saved. Account access and available credit are checked by the "
+                    "provider when you "
+                    "submit."
+                )
                 if saved
                 else "Save your Higgsfield API key to enable paid generation.",
                 "sizing_note": "Current reference rates in USD. Provider pricing may change.",

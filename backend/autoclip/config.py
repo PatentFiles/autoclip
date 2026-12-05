@@ -105,7 +105,9 @@ class Settings(BaseModel):
             "anthropic": ProviderSettings(model="claude-sonnet-5-5"),
             "openai": ProviderSettings(model="gpt-5.4-mini"),
             "gemini": ProviderSettings(model="gemini-3.5-flash-lite"),
-            "ollama": ProviderSettings(model="qwen3:4b-instruct-2507-q4_K_M", base_url="http://localhost:11434"),
+            "ollama": ProviderSettings(
+                model="qwen3:4b-instruct-2507-q4_K_M", base_url="http://localhost:11434"
+            ),
         }
     )
     whisper: WhisperSettings = Field(default_factory=WhisperSettings)

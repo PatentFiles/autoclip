@@ -1,27 +1,43 @@
 """Regressions for real watermark rendering and version-specific cover selection."""
+
 import subprocess
 from io import BytesIO
 
 import numpy as np
 import pytest
-from fastapi import FastAPI, HTTPException
-from fastapi.testclient import TestClient
-from PIL import Image
-
-from autoclip.api import batches, clips, media_art as artwork_api
+from autoclip.api import batches, clips
+from autoclip.api import media_art as artwork_api
 from autoclip.config import ExportSettings
 from autoclip.db import store
 from autoclip.db.models import Clip, Export, Job, Source
 from autoclip.pipeline import captions, export, ffmpeg, local_cover, media_art
 from autoclip.pipeline.reframe.croppath import centre_crop
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
+from PIL import Image
 
 
 @pytest.fixture
 def solid_video(tmp_path):
     path = tmp_path / "input.mp4"
-    subprocess.run([ffmpeg.ffmpeg_path(), "-y", "-loglevel", "error", "-f", "lavfi", "-i",
-                    "color=c=black:s=192x320:r=12:d=1", "-c:v", "libx264", "-pix_fmt",
-                    "yuv420p", str(path)], check=True)
+    subprocess.run(
+        [
+            ffmpeg.ffmpeg_path(),
+            "-y",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=black:s=192x320:r=12:d=1",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            str(path),
+        ],
+        check=True,
+    )
     return path
 
 
@@ -30,12 +46,22 @@ def test_watermark_pixels_survive_render_and_intro(solid_video, tmp_path, monkey
     monkeypatch.setitem(export.RATIOS, "9:16", (180, 320))
     out = tmp_path / "master.mp4"
     text = "@Brit's: 100% [live]"
-    req = export.ExportRequest(solid_video, out, 0, 1, centre_crop(192, 320, 1),
-                               [], captions.get_style("bold_pop"), watermark=text)
-    export.export_clip(req, work_dir=tmp_path / "work", settings=ExportSettings(prefer_hardware_encoder=False))
+    req = export.ExportRequest(
+        solid_video,
+        out,
+        0,
+        1,
+        centre_crop(192, 320, 1),
+        [],
+        captions.get_style("bold_pop"),
+        watermark=text,
+    )
+    export.export_clip(
+        req, work_dir=tmp_path / "work", settings=ExportSettings(prefer_hardware_encoder=False)
+    )
     combined = tmp_path / "with-intro.mp4"
     batches.prepend(solid_video, out, combined, text)
-    assert ffmpeg.probe(combined).duration_s == pytest.approx(2, abs=.15)
+    assert ffmpeg.probe(combined).duration_s == pytest.approx(2, abs=0.15)
     for path, frame in [(out, 0), (out, 10), (combined, 5), (combined, 52)]:
         pixels = np.asarray(media_art.read_frame(path, frame))
         assert pixels[:40].max() > 120
@@ -60,7 +86,9 @@ def test_cover_selection_and_watermark_snapshot(initialised_db, solid_video):
     assert client.get(f"{base}/frames/12345").status_code == 422
     assert client.get(base + "/cover").status_code == 404
     plain = client.post(base + "/cover-preview", json={"frame": n}).json()["revision"]
-    branded = client.post(base + "/cover-preview", json={"frame": n, "headline": "Live from Dayton"}).json()["revision"]
+    branded = client.post(
+        base + "/cover-preview", json={"frame": n, "headline": "Live from Dayton"}
+    ).json()["revision"]
     assert client.put(base + "/cover/" + plain).status_code == 409
     assert client.put(base + "/cover/" + branded).status_code == 200
     content = client.get(base + "/cover").content

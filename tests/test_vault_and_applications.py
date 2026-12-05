@@ -1,14 +1,13 @@
-from datetime import UTC, datetime, timedelta
-from pathlib import Path
 import shutil
+from datetime import UTC, datetime, timedelta
 
 import pytest
-from fastapi import HTTPException
-
-from autoclip.api import applications as apps, deliveries, google, rewards, studio, vault
+from autoclip.api import applications as apps
+from autoclip.api import deliveries, google, rewards, studio, vault
 from autoclip.api.publishing import Draft
 from autoclip.db import connection, store
 from autoclip.db.models import Clip, Export, Job, Source
+from fastapi import HTTPException
 
 
 def make_video(path, seed, scale, starter):
@@ -60,8 +59,14 @@ def test_real_vault_reencode_review_and_changed_media(initialised_db, tmp_path):
         "channel": "fixture",
     }
     with connection() as db:
-        db.execute("""INSERT INTO studio_deliveries(id,profile_id,destination_profile,connector,channel,platform,label,export_id,due,payload,status)
-            VALUES('delivery','default','default','google','fixture','youtube','channel','ex-original','now','{"clip_id":"original"}','uploaded')""")
+        db.execute(
+            "INSERT INTO studio_deliveries(id,profile_id,destination_profile,"
+            "connector,channel,platform,label,export_id,due,payload,status)\n      "
+            "      VALUES('delivery','default','default','google','fixture',"
+            "'youtube','channel','ex-original','now',"
+            '\'{"clip_id":"original"}\','
+            "'uploaded')"
+        )
         with pytest.raises(HTTPException, match="Duplicate review"):
             vault.check_monitor_destination(db, dest)
         vault.check_monitor_destination(db, {**dest, "channel": "separate"})

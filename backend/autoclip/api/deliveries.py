@@ -6,7 +6,7 @@ import asyncio
 import hashlib
 import json
 import logging
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -71,11 +71,12 @@ def build_plan(pid: str, draft: Draft):
         if start.astimezone(zone).replace(tzinfo=None) != local:
             raise ValueError
     except (ZoneInfoNotFoundError, ValueError):
-        raise HTTPException(422, "Enter a valid local release time and IANA timezone")
+        raise HTTPException(422, "Enter a valid local release time and IANA timezone") from None
     rows = []
     for index, cid in enumerate(draft.ids):
         clip, export = current_export(cid, draft.exports.get(cid, ""))
         from .podcast_brand import clip_settings
+
         targets = draft.assignments.get(cid, [])
         if not targets:
             raise HTTPException(422, f"Choose destinations for {clip.title}")
@@ -102,7 +103,11 @@ def build_plan(pid: str, draft: Draft):
             if platform == "x" and any(p == "x" for p, _ in unique_accounts):
                 raise HTTPException(
                     422,
-                    "Choose one X account for this clip. X restricts duplicate automated posts across accounts.",
+                    (
+                        "Choose one X account for this clip. X restricts duplicate automated "
+                        "posts across "
+                        "accounts."
+                    ),
                 )
             unique_accounts.add(identity)
             options = draft.options.get(target, {})
@@ -138,6 +143,7 @@ def build_plan(pid: str, draft: Draft):
                 raise HTTPException(422, "Select the TikTok delivery mode")
             if dest["connector"] == "direct":
                 from .direct import validate_options
+
                 validate_options(platform, options)
             if dest["connector"] == "postiz":
                 postiz.post_settings(platform, metadata["title"], options)
@@ -148,16 +154,22 @@ def build_plan(pid: str, draft: Draft):
                 )
             rows.append(
                 {
-                    "reward_id": link_for_delivery(brief, platform, options, export.id, target, draft.reward_approvals),
+                    "reward_id": link_for_delivery(
+                        brief, platform, options, export.id, target, draft.reward_approvals
+                    ),
                     "clip_id": cid,
                     "export_id": export.id,
-                    "channel_idents": clip_settings(dest["profile_id"], own_intro=bool(export.base_export_id)),
+                    "channel_idents": clip_settings(
+                        dest["profile_id"], own_intro=bool(export.base_export_id)
+                    ),
                     "destination_profile": dest["profile_id"],
                     "connector": dest["connector"],
                     "channel": dest["id"],
                     "platform": platform,
                     "label": dest["label"],
-                    "due": (start + timedelta(minutes=0 if draft.immediate else index * draft.interval)).isoformat(),
+                    "due": (
+                        start + timedelta(minutes=0 if draft.immediate else index * draft.interval)
+                    ).isoformat(),
                     "metadata": metadata,
                     "options": options,
                     "cover": str(chosen_cover) if chosen_cover else None,
@@ -173,6 +185,7 @@ def build_plan(pid: str, draft: Draft):
 @router.post("/preview")
 def preview(pid: str, draft: Draft):
     from .vault import warnings
+
     rows, digest = build_plan(pid, draft)
     return {
         "duplicates": warnings(draft.ids),
@@ -205,9 +218,10 @@ def commit_schedule(pid, body, *, origin):
     added = 0
     with connection() as db:
         for r in rows:
-            if origin == "monitor" and r["platform"] not in {"dropbox","drive"}:
+            if origin == "monitor" and r["platform"] not in {"dropbox", "drive"}:
                 from .vault import check_monitor_destination
-                check_monitor_destination(db,r)
+
+                check_monitor_destination(db, r)
             fields = [
                 pid,
                 r["destination_profile"],
@@ -218,11 +232,23 @@ def commit_schedule(pid, body, *, origin):
                 r["export_id"],
                 r["due"],
             ]
-            payload = json.dumps({
-                "origin": origin,
-                "channel_idents": r.get("channel_idents", {}),
-                **{k: r[k] for k in ("clip_id", "metadata", "options", "cover", "cover_hash", "reward_id")},
-            })
+            payload = json.dumps(
+                {
+                    "origin": origin,
+                    "channel_idents": r.get("channel_idents", {}),
+                    **{
+                        k: r[k]
+                        for k in (
+                            "clip_id",
+                            "metadata",
+                            "options",
+                            "cover",
+                            "cover_hash",
+                            "reward_id",
+                        )
+                    },
+                }
+            )
             # Deduplicate repeated clicks and retries. Cancelled rows can be explicitly rescheduled.
             added += db.execute(
                 """INSERT INTO studio_deliveries
@@ -241,7 +267,11 @@ def history(pid: str):
     studio.ensure_profile(pid)
     with connection() as db:
         rows = db.execute(
-            "SELECT * FROM studio_deliveries WHERE profile_id=? ORDER BY due DESC,rowid DESC LIMIT 500",
+            (
+                "SELECT * FROM studio_deliveries WHERE profile_id=? ORDER BY due DESC,"
+                "rowid DESC LIMIT "
+                "500"
+            ),
             (pid,),
         )
         return [
@@ -264,7 +294,9 @@ def history(pid: str):
                     )
                 },
                 "title": json.loads(r["payload"])["metadata"]["title"],
-                "caption": json.loads(r["payload"])["metadata"].get("description") if r["platform"] == "tiktok" else None,
+                "caption": json.loads(r["payload"])["metadata"].get("description")
+                if r["platform"] == "tiktok"
+                else None,
             }
             for r in rows
         ]
@@ -274,7 +306,11 @@ def history(pid: str):
 def cancel(pid: str, jid: str):
     with connection() as db:
         updated = db.execute(
-            "UPDATE studio_deliveries SET status='cancelled' WHERE profile_id=? AND id=? AND status IN ('queued','approval_hold')",
+            (
+                "UPDATE studio_deliveries SET status='cancelled' WHERE profile_id=? "
+                "AND id=? AND status IN ('queued',"
+                "'approval_hold')"
+            ),
             (pid, jid),
         ).rowcount
     if not updated:
@@ -285,19 +321,31 @@ def cancel(pid: str, jid: str):
 @router.post("/deliveries/{jid}/release")
 def release_approval_hold(pid: str, jid: str):
     from .applications import check
+
     with connection() as db:
-        row = db.execute("SELECT * FROM studio_deliveries WHERE id=? AND profile_id=? AND status='approval_hold'",
-                         (jid,pid)).fetchone()
+        row = db.execute(
+            (
+                "SELECT * FROM studio_deliveries WHERE id=? AND profile_id=? AND "
+                "status='approval_hold'"
+            ),
+            (jid, pid),
+        ).fetchone()
     if not row:
         raise HTTPException(409, "Choose a delivery held for campaign approval.")
     data = json.loads(row["payload"])
     check(data["reward_id"], f"{row['destination_profile']}:{row['connector']}:{row['channel']}")
     with connection() as db:
-        changed = db.execute("UPDATE studio_deliveries SET status='queued',detail='' WHERE id=? AND profile_id=? AND status='approval_hold' AND remote_id IS NULL",
-                             (jid,pid)).rowcount
+        changed = db.execute(
+            (
+                "UPDATE studio_deliveries SET status='queued',detail='' WHERE id=? AND "
+                "profile_id=? AND status='approval_hold' AND remote_id IS "
+                "NULL"
+            ),
+            (jid, pid),
+        ).rowcount
     if not changed:
         raise HTTPException(409, "This delivery has already changed. Refresh the queue.")
-    return {"status":"queued"}
+    return {"status": "queued"}
 
 
 @router.post("/deliveries/{jid}/refresh")
@@ -323,8 +371,13 @@ def refresh(pid: str, jid: str):
             "UPDATE studio_deliveries SET status=?,url=COALESCE(?,url),detail=? WHERE id=?",
             (receipt["status"], receipt.get("url"), receipt.get("warning") or "", jid),
         )
-        if receipt["status"] == "published" and json.loads(row["payload"]).get("reward_id") and (receipt.get("url") or row["url"]):
+        if (
+            receipt["status"] == "published"
+            and json.loads(row["payload"]).get("reward_id")
+            and (receipt.get("url") or row["url"])
+        ):
             from .applications import observe
+
             observe(db, jid, datetime.now(UTC))
     return receipt
 
@@ -365,7 +418,11 @@ def run_one():
 
         hold_due(db, now)
         row = db.execute(
-            "SELECT * FROM studio_deliveries WHERE status='queued' AND due<=? ORDER BY due,rowid LIMIT 1",
+            (
+                "SELECT * FROM studio_deliveries WHERE status='queued' AND due<=? "
+                "ORDER BY due,rowid LIMIT "
+                "1"
+            ),
             (now.isoformat(),),
         ).fetchone()
         if not row:
@@ -379,14 +436,21 @@ def run_one():
     try:
         if payload.get("reward_id"):
             from .applications import check
+
             try:
-                check(payload["reward_id"], f"{row['destination_profile']}:{row['connector']}:{row['channel']}")
+                check(
+                    payload["reward_id"],
+                    f"{row['destination_profile']}:{row['connector']}:{row['channel']}",
+                )
             except HTTPException:
                 status = "approval_hold"
                 raise
         _, export = current_export(payload["clip_id"], row["export_id"])
         from .podcast_brand import branded_export
-        media = branded_export(export, pid=row["destination_profile"], plan=payload.get("channel_idents", {}))
+
+        media = branded_export(
+            export, pid=row["destination_profile"], plan=payload.get("channel_idents", {})
+        )
         cover = Path(payload["cover"]) if payload["cover"] else None
         if cover and (
             not cover.is_file()
@@ -402,7 +466,15 @@ def run_one():
         elif row["connector"] == "direct":
             from . import direct
 
-            result = direct.deliver(pid, channel, media, payload["metadata"], payload["options"], row["export_id"], cover)
+            result = direct.deliver(
+                pid,
+                channel,
+                media,
+                payload["metadata"],
+                payload["options"],
+                row["export_id"],
+                cover,
+            )
             status = result["status"]
         else:
             result = social.publish(
@@ -422,7 +494,8 @@ def run_one():
         )
         if status == "published" and payload.get("reward_id") and url:
             from .applications import observe
-            observe(db,row["id"],datetime.now(UTC))
+
+            observe(db, row["id"], datetime.now(UTC))
     return True
 
 

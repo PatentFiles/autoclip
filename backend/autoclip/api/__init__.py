@@ -4,18 +4,12 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
-from . import podcast_brand
-
 from . import (
     applications,
-    cinema,
-    music_videos,
-    podcasts,
-    restyle,
-    vault,
     batches,
     channel_catalog,
     channel_monitor,
+    cinema,
     clips,
     deliveries,
     direct,
@@ -25,12 +19,17 @@ from . import (
     direct_x,
     google,
     jobs,
+    music_videos,
+    podcast_brand,
+    podcasts,
     publishing,
+    restyle,
     rewards,
     settings,
     social,
     sources,
     studio,
+    vault,
 )
 
 __all__ = ["api_router", "channel_monitor"]

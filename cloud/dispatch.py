@@ -16,16 +16,27 @@ log = logging.getLogger("autoclip.cloud.worker")
 def claim():
     with store.connection() as db:
         # A crash in this interval may be before or after the vendor accepted a paid request.
-        db.execute("""update public.autoclip_jobs set status='review',error='Submission receipt was interrupted. Check the vendor dashboard before resolving.',updated_at=now()
-                      where status='submitting' and updated_at<now()-interval '20 minutes'""")
-        row = db.execute("""select * from public.autoclip_jobs where status='queued' or
-                          (status='running' and (poll_lease_until is null or poll_lease_until<now()) and updated_at<now()-interval '15 seconds')
-                          order by updated_at limit 1 for update skip locked""").fetchone()
+        db.execute(
+            "update public.autoclip_jobs set status='review',error='Submission receipt "
+            "was interrupted. Check the vendor dashboard before "
+            "resolving.',updated_at=now()\n                      where "
+            "status='submitting' and updated_at<now()-interval '20 minutes'"
+        )
+        row = db.execute(
+            "select * from public.autoclip_jobs where status='queued' or\n                "
+            "          (status='running' and (poll_lease_until is null or "
+            "poll_lease_until<now()) and updated_at<now()-interval '15 seconds')\n        "
+            "                  order by updated_at limit 1 for update skip locked"
+        ).fetchone()
         if not row:
             return None
         new = "submitting" if row["status"] == "queued" else "running"
         db.execute(
-            "update public.autoclip_jobs set status=%s,updated_at=now(),poll_lease_until=now()+interval '20 minutes' where id=%s",
+            (
+                "update public.autoclip_jobs set "
+                "status=%s,updated_at=now(),poll_lease_until=now()+interval '20 minutes' "
+                "where id=%s"
+            ),
             (new, row["id"]),
         )
     return row
@@ -38,7 +49,10 @@ def credential(job):
     else:
         with store.connection() as db:
             row = db.execute(
-                "select ciphertext from autoclip_private.credentials where user_id=%s and provider=%s",
+                (
+                    "select ciphertext from autoclip_private.credentials where "
+                    "user_id=%s and provider=%s"
+                ),
                 (job["user_id"], provider),
             ).fetchone()
         value = envelope(job["user_id"], provider, blob=row["ciphertext"]) if row else None
@@ -91,8 +105,12 @@ def tick(client):
             if receipt:
                 with store.connection() as db:
                     db.execute(
-                        """update public.autoclip_jobs set status='running',provider_id=%s,poll_lease_until=null,updated_at=now()
-                                  where id=%s and status in ('submitting','review')""",
+                        (
+                            "update public.autoclip_jobs set "
+                            "status='running',provider_id=%s,poll_lease_until=null,update"
+                            "d_at=now()\n                                  where id=%s "
+                            "and status in ('submitting','review')"
+                        ),
                         (receipt, jid),
                     )
                 return True
@@ -132,7 +150,10 @@ def tick(client):
         if not new:
             with store.connection() as db:
                 db.execute(
-                    "update public.autoclip_jobs set poll_lease_until=null where id=%s and status='running'",
+                    (
+                        "update public.autoclip_jobs set poll_lease_until=null where "
+                        "id=%s and status='running'"
+                    ),
                     (jid,),
                 )
     return True

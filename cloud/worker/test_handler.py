@@ -58,16 +58,16 @@ def test_source_to_output(tmp_path, monkeypatch, op):
     i = str(uuid4())
     owner = str(uuid4())
     path = f"{owner}/outputs/{i}.mp4"
-    payload = dict(
-        job_id=i,
-        operation=op,
-        max_source_seconds=6,
-        source_url=f"https://test.supabase.co/storage/v1/object/sign/autoclip-media/{owner}/uploads/a.mp4?token=private",
-        output_url=f"https://test.supabase.co/storage/v1/object/upload/sign/autoclip-media/{path}?token=private",
-        output_path=path,
-        aspect="9:16",
-        sponsor_ranges=[{"start": 0.2, "end": 1.7, "label": "Partner"}],
-    )
+    payload = {
+        "job_id": i,
+        "operation": op,
+        "max_source_seconds": 6,
+        "source_url": f"https://test.supabase.co/storage/v1/object/sign/autoclip-media/{owner}/uploads/a.mp4?token=private",
+        "output_url": f"https://test.supabase.co/storage/v1/object/upload/sign/autoclip-media/{path}?token=private",
+        "output_path": path,
+        "aspect": "9:16",
+        "sponsor_ranges": [{"start": 0.2, "end": 1.7, "label": "Partner"}],
+    }
     root = tmp_path / "task"
     root.mkdir()
     receipt_info = worker.process(payload, root)

@@ -7,16 +7,17 @@ import logging
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
 from sse_starlette.sse import EventSourceResponse
 
-from ..config import ProviderName, Settings, load as load_settings, settings_for_job
-from ..db import store, connection
-from pydantic import BaseModel, Field
+from ..config import ProviderName, Settings, settings_for_job
+from ..config import load as load_settings
+from ..db import connection, store
 from ..db.models import Job, new_id, utcnow
-from ..providers import ProviderError
-from ..providers.readiness import ensure_highlight_provider
 from ..jobs.events import broker
 from ..jobs.queue import queue
+from ..providers import ProviderError
+from ..providers.readiness import ensure_highlight_provider
 from .schemas import JobCreateIn, JobOut, JobSettingsIn
 
 log = logging.getLogger(__name__)
@@ -84,9 +85,13 @@ async def create_job(payload: JobCreateIn) -> JobOut:
 
     overrides = payload.settings
     if overrides.highlight_mode == "visual" and not source.has_video:
-        raise HTTPException(422, "Visual highlights need a video track. Choose dialogue highlights for audio files.")
+        raise HTTPException(
+            422, "Visual highlights need a video track. Choose dialogue highlights for audio files."
+        )
     if source.has_video and not source.has_audio:
-        overrides = overrides.model_copy(update={"highlight_mode": "visual", "caption_style": "none"})
+        overrides = overrides.model_copy(
+            update={"highlight_mode": "visual", "caption_style": "none"}
+        )
     settings = await _new_job_settings(overrides)
     job = Job(
         id=new_id(),
@@ -105,11 +110,16 @@ async def list_jobs(limit: int = 25, archived: bool = False) -> list[JobOut]:
     def visible_jobs():
         with connection() as conn:
             rows = conn.execute(
-                """SELECT j.* FROM jobs j LEFT JOIN archived_jobs a ON j.id=a.job_id
-                   WHERE (a.job_id IS NOT NULL)=? ORDER BY j.created_at DESC, j.rowid DESC LIMIT ?""",
+                (
+                    "SELECT j.* FROM jobs j LEFT JOIN archived_jobs a ON j.id=a.job_id\n   "
+                    "                WHERE (a.job_id IS NOT NULL)=? ORDER BY j.created_at "
+                    "DESC, j.rowid DESC LIMIT "
+                    "?"
+                ),
                 (int(archived), max(0, limit)),
             )
             return [Job.from_row(row) for row in rows]
+
     jobs = await asyncio.to_thread(visible_jobs)
     out: list[JobOut] = []
     for job in jobs:
@@ -130,28 +140,36 @@ async def get_job(job_id: str) -> JobOut:
 class RenameJob(BaseModel):
     title: str = Field(min_length=1, max_length=250)
 
+
 @router.patch("/{job_id}/title", response_model=JobOut)
 async def rename_job(job_id: str, payload: RenameJob):
     job = store.get_job(job_id)
-    if not job: raise HTTPException(404, "Project not found")
+    if not job:
+        raise HTTPException(404, "Project not found")
     title = payload.title.strip()
-    if not title: raise HTTPException(400, "Title cannot be empty")
+    if not title:
+        raise HTTPException(400, "Title cannot be empty")
     with connection() as conn:
         conn.execute("UPDATE sources SET title=? WHERE id=?", (title, job.source_id))
     return JobOut.of(job, store.get_source(job.source_id))
+
 
 @router.delete("/{job_id}", status_code=204)
 async def archive_job(job_id: str):
     with connection() as conn:
         row = conn.execute("SELECT status FROM jobs WHERE id=?", (job_id,)).fetchone()
-        if not row: raise HTTPException(404, "Project not found")
-        if row[0] in ("queued", "running"): raise HTTPException(409, "Cancel processing before removing this project")
+        if not row:
+            raise HTTPException(404, "Project not found")
+        if row[0] in ("queued", "running"):
+            raise HTTPException(409, "Cancel processing before removing this project")
         conn.execute("INSERT OR IGNORE INTO archived_jobs VALUES (?)", (job_id,))
+
 
 @router.post("/{job_id}/restore", status_code=204)
 async def restore_job(job_id: str):
     with connection() as conn:
         conn.execute("DELETE FROM archived_jobs WHERE job_id=?", (job_id,))
+
 
 @router.get("/{job_id}/events")
 async def job_events(job_id: str, request: Request) -> EventSourceResponse:
@@ -243,7 +261,9 @@ async def retry_job(job_id: str, payload: RetryJob | None = None) -> JobOut:
             (selected, settings.model_dump_json(), utcnow(), job_id),
         ).rowcount
     if not changed:
-        raise HTTPException(409, "Restore deleted projects before retrying, or refresh to see the current status.")
+        raise HTTPException(
+            409, "Restore deleted projects before retrying, or refresh to see the current status."
+        )
     queue.notify_retry(job_id)
 
     updated = await asyncio.to_thread(store.get_job, job_id)

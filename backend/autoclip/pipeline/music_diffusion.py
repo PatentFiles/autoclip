@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
 import math
+import subprocess
 import tempfile
 import time
-from pathlib import Path
-import subprocess
 import uuid
+from pathlib import Path
 
 import httpx
 
@@ -31,7 +32,11 @@ ENGINES = {
     ),
 }
 ENCODER = "umt5_xxl_fp8_e4m3fn_scaled.safetensors"
-NEGATIVE = "frozen single image, static slideshow, jitter, unintended morphing, blurred detail, broken anatomy, subtitles, watermark"
+NEGATIVE = (
+    "frozen single image, static slideshow, jitter, unintended morphing, "
+    "blurred detail, broken anatomy, subtitles, "
+    "watermark"
+)
 
 
 def model_name(nodes, loader, field, expected):
@@ -155,10 +160,8 @@ def execute(client, workflow, target, progress, cancelled):
     while time.monotonic() < deadline:
         if cancelled():
             # Delete this queued prompt only. A running external task may finish its sample.
-            try:
+            with contextlib.suppress(httpx.HTTPError):
                 client.post("/queue", json={"delete": [task]})
-            except httpx.HTTPError:
-                pass
             raise InterruptedError("Music video render cancelled.")
         response = client.get("/history/" + task)
         response.raise_for_status()
@@ -215,15 +218,17 @@ def generate_shot(output, *, prompt, model, duration, width, height, seed, progr
         raise ValueError(" ".join(ready["issues"]))
     with tempfile.TemporaryDirectory(dir=output.parent) as temp:
         raw = Path(temp) / "generated.webm"
-        with acquire_local(cancelled):
-            with httpx.Client(base_url=ready["base_url"], timeout=60, trust_env=False) as client:
-                execute(
-                    client,
-                    graph(model, ready["models"], prompt, seed, width, height, duration),
-                    raw,
-                    progress,
-                    cancelled,
-                )
+        with (
+            acquire_local(cancelled),
+            httpx.Client(base_url=ready["base_url"], timeout=60, trust_env=False) as client,
+        ):
+            execute(
+                client,
+                graph(model, ready["models"], prompt, seed, width, height, duration),
+                raw,
+                progress,
+                cancelled,
+            )
         if cancelled():
             raise InterruptedError("Music video render cancelled.")
         # The storyboard performs its final crop and encode exactly once. A

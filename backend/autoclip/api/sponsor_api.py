@@ -76,7 +76,11 @@ def for_render(state, tid, folder):
     ):
         raise HTTPException(
             422,
-            "Protected reads belong to another primary recording. Use that recording, remove its markers, or mark the correct times on the selected recording.",
+            (
+                "Protected reads belong to another primary recording. Use that "
+                "recording, remove its markers, or mark the correct times on the "
+                "selected recording."
+            ),
         )
     if (str(folder), tid) in _active:
         raise HTTPException(409, "Wait for the sponsor scan to finish and review the suggestions.")
@@ -119,7 +123,11 @@ def save(profile_id: str, episode_id: str, track_id: str, body: Protection):
             ):
                 raise HTTPException(
                     422,
-                    "Use nonoverlapping reads within the primary recording, with the end after the start.",
+                    (
+                        "Use nonoverlapping reads within the primary recording, with the end "
+                        "after the "
+                        "start."
+                    ),
                 )
             previous_end = m["end"]
         suggested = {r["start"] for r in info.get("scan", {}).get("suggestions", [])}

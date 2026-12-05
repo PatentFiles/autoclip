@@ -5,6 +5,7 @@ from typing import Literal
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
+
 from ..db import connection
 from . import rewards, studio
 
@@ -58,7 +59,10 @@ def list_apps(pid: str, cid: str):
             map(
                 dict,
                 db.execute(
-                    "SELECT target,status,answers,updated FROM campaign_applications WHERE campaign=?",
+                    (
+                        "SELECT target,status,answers,updated FROM campaign_applications WHERE "
+                        "campaign=?"
+                    ),
                     (cid,),
                 ),
             )

@@ -1,4 +1,5 @@
 """Shared first-launch provider choice for the Windows and macOS installers."""
+
 from __future__ import annotations
 
 import os
@@ -7,7 +8,7 @@ from urllib.parse import urlsplit
 
 from . import config, paths
 
-CHOICES = {"1":"ollama", "2":"anthropic", "3":"openai", "4":"gemini"}
+CHOICES = {"1": "ollama", "2": "anthropic", "3": "openai", "4": "gemini"}
 
 
 def choose() -> None:
@@ -18,9 +19,13 @@ def choose() -> None:
     if value and value not in CHOICES.values():
         raise ValueError("AUTOCLIP_SETUP_PROVIDER must be ollama, anthropic, openai, or gemini.")
     if not value:
-        print("Choose how AutoClip will find highlights. Transcription and editing run on this computer.\n"
-              "  1. Local Ollama model (default, downloads the model)\n"
-              "  2. Anthropic API\n  3. OpenAI or compatible API\n  4. Google Gemini API")
+        print(
+            "Choose how AutoClip will find highlights. Transcription and editing "
+            "run on this computer.\n  1. Local Ollama model (default, downloads "
+            "the model)\n  2. Anthropic API\n  3. OpenAI or compatible API\n  4. "
+            "Google Gemini "
+            "API"
+        )
         while not value:
             try:
                 answer = input("Enter 1, 2, 3 or 4 [1]: ").strip().lower() or "1"
@@ -43,7 +48,11 @@ def local_model() -> str:
     provider = settings.provider("ollama")
     url = urlsplit(provider.base_url or "http://127.0.0.1:11434")
     # Custom endpoints and remote servers are managed by their owner.
-    if url.scheme != "http" or url.hostname not in {"localhost", "127.0.0.1", "::1"} or url.port != 11434:
+    if (
+        url.scheme != "http"
+        or url.hostname not in {"localhost", "127.0.0.1", "::1"}
+        or url.port != 11434
+    ):
         return ""
     return provider.model.strip()
 

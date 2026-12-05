@@ -14,6 +14,7 @@ import secrets
 import subprocess
 import tempfile
 import time
+from contextlib import suppress
 from fractions import Fraction
 from io import BytesIO
 from pathlib import Path
@@ -53,32 +54,65 @@ STYLES = {
     "paper": (
         "Cut-paper animation",
         "Layered, articulated paper puppets performing in a physical miniature set.",
-        "Rebuild the subjects as articulated cut-paper puppets, crafted from flat overlapping colored cardstock with cut edges and cast shadows. Construct the scenery and every prop from cut paper. Animate the silhouettes, faces and hands coherently in the original action.",
+        (
+            "Rebuild the subjects as articulated cut-paper puppets, crafted from "
+            "flat overlapping colored cardstock with cut edges and cast shadows. "
+            "Construct the scenery and every prop from cut paper. Animate the "
+            "silhouettes, faces and hands coherently in the original "
+            "action."
+        ),
     ),
     "clay": (
         "Claymation",
         "Sculpted characters and miniature sets with practical lighting.",
-        "Recreate the performers and props as hand-sculpted plasticine miniatures in a tabletop stop-motion film. Molded facial features, dimensional clay hair and clothing, handbuilt sets, tiny thumbprints, tangible studio light. Animate the full performance and camera motion.",
+        (
+            "Recreate the performers and props as hand-sculpted plasticine "
+            "miniatures in a tabletop stop-motion film. Molded facial features, "
+            "dimensional clay hair and clothing, handbuilt sets, tiny thumbprints, "
+            "tangible studio light. Animate the full performance and camera "
+            "motion."
+        ),
     ),
     "toon": (
         "Hand-drawn cartoon",
         "Expressive drawn characters, ink outlines and painted backgrounds.",
-        "Redesign all performers into expressive hand-drawn cartoon characters. Draw fresh animated poses, strong silhouettes, simple appealing shapes, expressive mouth animation and a fully painted background. Maintain coherent character design through the shot.",
+        (
+            "Redesign all performers into expressive hand-drawn cartoon "
+            "characters. Draw fresh animated poses, strong silhouettes, simple "
+            "appealing shapes, expressive mouth animation and a fully painted "
+            "background. Maintain coherent character design through the "
+            "shot."
+        ),
     ),
     "anime": (
         "Anime",
         "Drawn animation with cel shading and cinematic staging.",
-        "Animate this shot as an original hand-drawn anime sequence. Reconstruct the cast with expressive faces and carefully drawn hair, cel-animated movement, inked motion lines and a richly painted environment.",
+        (
+            "Animate this shot as an original hand-drawn anime sequence. "
+            "Reconstruct the cast with expressive faces and carefully drawn hair, "
+            "cel-animated movement, inked motion lines and a richly painted "
+            "environment."
+        ),
     ),
     "cg": (
         "3D character animation",
         "Sculpted 3D characters, materials and cinematic lighting.",
-        "Rebuild this scene as a fully animated 3D feature film with individually sculpted characters, expressive rigged faces, material detail, dimensional lighting and physically consistent scenery and props.",
+        (
+            "Rebuild this scene as a fully animated 3D feature film with "
+            "individually sculpted characters, expressive rigged faces, material "
+            "detail, dimensional lighting and physically consistent scenery and "
+            "props."
+        ),
     ),
     "realism": (
         "Cinematic realism",
         "Photorealistic performances and environments.",
-        "Generate a photorealistic live-action motion picture shot with believable human expression and anatomy, natural material texture, motivated film lighting, coherent movement and grounded camera perspective.",
+        (
+            "Generate a photorealistic live-action motion picture shot with "
+            "believable human expression and anatomy, natural material texture, "
+            "motivated film lighting, coherent movement and grounded camera "
+            "perspective."
+        ),
     ),
 }
 
@@ -179,7 +213,11 @@ def workflow(weights, prompt, width, height, frames, seed, control=None, referen
         "5": node(
             "CLIPTextEncode",
             clip=["2", 0],
-            text="frozen scene, subtitles, watermarks, illegible text, deformed anatomy, extra limbs, flicker, inconsistent props, duplicate characters",
+            text=(
+                "frozen scene, subtitles, watermarks, illegible text, deformed anatomy,"
+                " extra limbs, flicker, inconsistent props, duplicate "
+                "characters"
+            ),
         ),
         "6": node("ModelSamplingSD3", model=["1", 0], shift=8.0),
         "7": node(
@@ -252,12 +290,10 @@ def _upload(client, file):
 
 def _cancel_prompt(client, job):
     # Never interrupt a different running job on a shared ComfyUI instance.
-    try:
+    with suppress(httpx.HTTPError):
         client.post("/queue", json={"delete": [job]})
         # Current ComfyUI versions support targeted interrupt by prompt ID.
         # Older versions interrupt everything or ignore IDs, so do not invoke it here.
-    except httpx.HTTPError:
-        pass
 
 
 def _frames_from_comfy(client, graph, cancelled, progress):
@@ -365,7 +401,8 @@ def _cmd(args):
 
 
 def _input_shot(source, path, start, duration, frames, width, height):
-    from .restyle import frames as source_frames, image_of
+    from .restyle import frames as source_frames
+    from .restyle import image_of
 
     # Resolve VFR and trim boundaries on the original presentation clock before
     # sampling the model's 16 Hz control sequence. Pad the final partial window
@@ -507,7 +544,7 @@ def _timeline(source, start, end, cancelled):
     ]
     points = [start, *sorted(set(cuts)), end]
     segments = []
-    for index, (a, b) in enumerate(zip(points, points[1:])):
+    for index, (a, b) in enumerate(zip(points, points[1:], strict=False)):
         count = max(1, math.ceil((b - a) / MAX_SHOT - 1e-9))
         for unit in range(count):
             segments.append((a + (b - a) * unit / count, a + (b - a) * (unit + 1) / count, index))
@@ -546,8 +583,9 @@ def render_scene(
                 height=height,
                 seed=(seed + group) % (2**53 - 1),
                 reference=ref if group == previous_group and ref.exists() else None,
-                progress=lambda p: progress(
-                    0.02 + 0.94 * ((a - start) + (b - a) * p) / (end - start)
+                progress=lambda p, shot_start=a, shot_end=b: progress(
+                    0.02
+                    + 0.94 * ((shot_start - start) + (shot_end - shot_start) * p) / (end - start)
                 ),
                 cancelled=cancelled,
             )

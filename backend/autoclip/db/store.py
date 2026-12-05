@@ -242,11 +242,12 @@ def replace_clips(job_id: str, clips: list[Clip]) -> list[Clip]:
     with connection() as conn:
         conn.execute("DELETE FROM clips WHERE job_id = ?", (job_id,))
         conn.executemany(
-            """
-            INSERT INTO clips (id, job_id, rank, start_s, end_s, start_word, end_word,
-                               title, hook, score, reason, status, user_trimmed, created_at, watermark)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
+            (
+                "\n            INSERT INTO clips (id, job_id, rank, start_s, end_s, "
+                "start_word, end_word,\n                               title, hook, "
+                "score, reason, status, user_trimmed, created_at, watermark)\n         "
+                "   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\n            "
+            ),
             [
                 (
                     c.id,
@@ -365,10 +366,11 @@ def get_clip_edit(clip_id: str) -> ClipEdit | None:
 def create_export(export: Export) -> Export:
     with connection() as conn:
         conn.execute(
-            """
-            INSERT INTO exports (id, clip_id, path, ratio, style, size_bytes, created_at, base_export_id, intro_name, watermark)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
+            (
+                "\n            INSERT INTO exports (id, clip_id, path, ratio, style, "
+                "size_bytes, created_at, base_export_id, intro_name, watermark)\n      "
+                "      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\n            "
+            ),
             (
                 export.id,
                 export.clip_id,

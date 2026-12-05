@@ -34,8 +34,23 @@ HZ = 50
 
 def envelope(path: Path, stream: int = 0) -> np.ndarray:
     """Decode in blocks so hour-long raw PCM is never held in memory."""
-    command = [ffmpeg_path(), "-nostdin", "-v", "error", "-i", str(path), "-map",
-               f"0:a:{stream}", "-ac", "1", "-ar", "8000", "-f", "f32le", "pipe:1"]
+    command = [
+        ffmpeg_path(),
+        "-nostdin",
+        "-v",
+        "error",
+        "-i",
+        str(path),
+        "-map",
+        f"0:a:{stream}",
+        "-ac",
+        "1",
+        "-ar",
+        "8000",
+        "-f",
+        "f32le",
+        "pipe:1",
+    ]
     samples_per_cell = 8000 // HZ
     block_bytes = samples_per_cell * 4
     levels = []
@@ -72,14 +87,14 @@ def _lag(a: np.ndarray, b: np.ndarray, *, max_lag: int | None = None) -> int:
     lags = np.arange(1 - len(b), len(a))
     scores = correlation[lags % size]
     overlaps = np.minimum(len(a), lags + len(b)) - np.maximum(0, lags)
-    allowed = overlaps >= min(min(len(a), len(b)) * .55, HZ * 120)
+    allowed = overlaps >= min(min(len(a), len(b)) * 0.55, HZ * 120)
     if max_lag is not None:
         allowed &= abs(lags) <= max_lag
-    scores = np.where(allowed, scores / np.maximum(overlaps, 1) ** .6, -np.inf)
+    scores = np.where(allowed, scores / np.maximum(overlaps, 1) ** 0.6, -np.inf)
     peak = int(np.argmax(scores))
     rivals = scores[abs(lags - lags[peak]) > HZ]
     norm = correlation[lags[peak] % size] / max(1, overlaps[peak])
-    if norm < .19 or scores[peak] < max(0., rivals.max(initial=0)) * 1.22:
+    if norm < 0.19 or scores[peak] < max(0.0, rivals.max(initial=0)) * 1.22:
         raise ValueError("Shared audio could not be matched confidently. Enter a start offset.")
     return int(lags[peak])
 
@@ -90,17 +105,18 @@ def align(reference: np.ndarray, other: np.ndarray) -> tuple[float, float]:
     lag = _lag(a, b)
     overlap_start, overlap_end = max(0, lag), min(len(a), lag + len(b))
     if overlap_end - overlap_start < HZ * 600:
-        return lag / HZ, 1.
+        return lag / HZ, 1.0
     window = HZ * 120
     points = [overlap_start, overlap_end - window]
     try:
-        shifts = [_lag(a[p:p + window], b[p - lag:p - lag + window], max_lag=HZ * 5)
-                  for p in points]
+        shifts = [
+            _lag(a[p : p + window], b[p - lag : p - lag + window], max_lag=HZ * 5) for p in points
+        ]
     except ValueError:
-        return lag / HZ, 1.
+        return lag / HZ, 1.0
     # lag(t) = t - local(t). Two independently matched windows determine drift.
     rate = 1 - (shifts[1] - shifts[0]) / (points[1] - points[0])
-    if not .998 <= rate <= 1.002:
+    if not 0.998 <= rate <= 1.002:
         raise ValueError("Recording clocks diverge too far. Align or resample the recording first.")
     mid = points[0] + window / 2
     offset = mid - (mid - lag - shifts[0]) / rate

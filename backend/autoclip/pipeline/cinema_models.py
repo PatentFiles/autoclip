@@ -13,8 +13,16 @@ from pathlib import Path
 import httpx
 from fastapi import HTTPException
 
-V21 = "Comfy-Org/Wan_2.1_ComfyUI_repackaged/resolve/d6258323e18f14c60d37899da97ca555f3118259/split_files"
-V22 = "Comfy-Org/Wan_2.2_ComfyUI_Repackaged/resolve/5df3a4a3ed0628002308022198249dbbbd045d09/split_files"
+V21 = (
+    "Comfy-Org/Wan_2.1_ComfyUI_repackaged/resolve/"
+    "d6258323e18f14c60d37899da97ca555f3118259/"
+    "split_files"
+)
+V22 = (
+    "Comfy-Org/Wan_2.2_ComfyUI_Repackaged/resolve/"
+    "5df3a4a3ed0628002308022198249dbbbd045d09/"
+    "split_files"
+)
 
 
 @dataclass(frozen=True)
@@ -151,12 +159,14 @@ def install_one(asset, root, *, stop, progress, client):
             progress(asset.bytes)
             return
         raise ValueError(
-            f"An existing {asset.filename} differs from the published file. Move it aside to install this version."
+            f"An existing {asset.filename} differs from the published file. "
+            "Move it aside to install this version."
         )
     start = part.stat().st_size if part.exists() else 0
     if start > asset.bytes:
         raise ValueError(
-            f"Partial file for {asset.filename} is larger than expected. Remove the .autoclip-part file."
+            f"Partial file for {asset.filename} is larger than expected. "
+            "Remove the .autoclip-part file."
         )
     if start < asset.bytes:
         if shutil.disk_usage(directory).free < asset.bytes - start + 16 * 1024**2:
@@ -204,7 +214,8 @@ def _work(jid, model, root, stop):
                 remaining += max(0, a.bytes - (part.stat().st_size if part.is_file() else 0))
         if shutil.disk_usage(root).free < remaining + 16 * 1024**2:
             raise ValueError(
-                f"The remaining files need {remaining / 1e9:.1f} GB. Choose a models folder with enough free space."
+                f"The remaining files need {remaining / 1e9:.1f} GB. "
+                "Choose a models folder with enough free space."
             )
         with httpx.Client(follow_redirects=True, timeout=httpx.Timeout(80, connect=12)) as client:
             for a in MODELS[model]:
@@ -221,7 +232,11 @@ def _work(jid, model, root, stop):
         update(
             jid,
             state="done",
-            message="Model files verified. Refresh the model list in ComfyUI, then check readiness here.",
+            message=(
+                "Model files verified. Refresh the model list in ComfyUI, then check "
+                "readiness "
+                "here."
+            ),
         )
     except InterruptedError as e:
         update(jid, state="cancelled", message=str(e))
@@ -229,7 +244,11 @@ def _work(jid, model, root, stop):
         message = (
             str(e)
             if isinstance(e, ValueError)
-            else "Download interrupted. Check your connection, folder permissions, and disk space, then resume."
+            else (
+                "Download interrupted. Check your connection, folder permissions, and "
+                "disk space, then "
+                "resume."
+            )
         )
         update(jid, state="failed", message=message)
     except Exception:

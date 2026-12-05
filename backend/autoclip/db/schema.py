@@ -107,12 +107,20 @@ def _migration_v1(conn: sqlite3.Connection) -> None:
 #: Ordered migrations. Index + 1 is the resulting ``user_version``.
 #: Append only — never edit a migration that has shipped.
 def _migration_v2(conn: sqlite3.Connection) -> None:
-    conn.execute("CREATE TABLE archived_jobs (job_id TEXT PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE)")
+    conn.execute(
+        "CREATE TABLE archived_jobs (job_id TEXT PRIMARY KEY REFERENCES jobs(id) ON DELETE CASCADE)"
+    )
+
 
 def _migration_v3(conn: sqlite3.Connection) -> None:
     conn.execute("ALTER TABLE exports ADD COLUMN base_export_id TEXT")
     conn.execute("ALTER TABLE exports ADD COLUMN intro_name TEXT")
-    conn.execute("CREATE TABLE IF NOT EXISTS publishing_draft (id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL)")
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS publishing_draft (id INTEGER PRIMARY KEY "
+        "CHECK(id=1), payload TEXT NOT "
+        "NULL)"
+    )
+
 
 def _migration_v4(conn: sqlite3.Connection) -> None:
     conn.execute("ALTER TABLE clips ADD COLUMN watermark TEXT NOT NULL DEFAULT ''")
@@ -135,7 +143,12 @@ def _migration_v4(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX studio_due ON studio_deliveries(status,due)")
 
 
-MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [_migration_v1, _migration_v2, _migration_v3, _migration_v4]
+MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
+    _migration_v1,
+    _migration_v2,
+    _migration_v3,
+    _migration_v4,
+]
 
 SCHEMA_VERSION = len(MIGRATIONS)
 

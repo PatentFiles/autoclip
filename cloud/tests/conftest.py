@@ -68,16 +68,20 @@ def pg(tmp_path_factory):
     dsn = f"postgresql://postgres:{password}@127.0.0.1:{port}/postgres"
     try:
         with psycopg.connect(dsn, autocommit=True) as db:
-            db.execute("""create role anon; create role authenticated; create role service_role;
-                create schema auth; create schema storage; create table auth.users(id uuid primary key);
-                create function auth.uid() returns uuid language sql stable as $$
-                  select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
-                grant usage on schema auth,storage,public to authenticated;
-                create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint);
-                create table storage.objects(bucket_id text,name text,metadata jsonb);
-                alter table storage.objects enable row level security;
-                grant select on storage.objects to authenticated;
-            """)
+            db.execute(
+                "create role anon; create role authenticated; create role service_role;\n "
+                "               create schema auth; create schema storage; create table "
+                "auth.users(id uuid primary key);\n                create function "
+                "auth.uid() returns uuid language sql stable as $$\n                  "
+                "select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid "
+                "$$;\n                grant usage on schema auth,storage,public to "
+                "authenticated;\n                create table storage.buckets(id text "
+                "primary key,name text,public boolean,file_size_limit bigint);\n          "
+                "      create table storage.objects(bucket_id text,name text,metadata "
+                "jsonb);\n                alter table storage.objects enable row level "
+                "security;\n                grant select on storage.objects to "
+                "authenticated;\n            "
+            )
             for mig in sorted((ROOT / "supabase" / "migrations").glob("*.sql")):
                 db.execute(mig.read_text(encoding="utf8"))
             db.execute(
@@ -118,7 +122,11 @@ def tenants(pg, monkeypatch):
         for uid in users:
             store.account(db, uid)
             db.execute(
-                "update public.autoclip_accounts set tier='regular',paid_until=now()+interval '1 month',credits_available=20 where user_id=%s",
+                (
+                    "update public.autoclip_accounts set "
+                    "tier='regular',paid_until=now()+interval '1 "
+                    "month',credits_available=20 where user_id=%s"
+                ),
                 (uid,),
             )
     return users

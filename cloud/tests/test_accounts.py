@@ -15,13 +15,13 @@ from cloud.core import Order, envelope
 
 
 def order(**replacement):
-    params = dict(
-        request_id=uuid4(),
-        capability="higgsfield-video",
-        funding="company",
-        prompt="Paper moon",
-        seconds=5,
-    )
+    params = {
+        "request_id": uuid4(),
+        "capability": "higgsfield-video",
+        "funding": "company",
+        "prompt": "Paper moon",
+        "seconds": 5,
+    }
     return Order(**{**params, **replacement})
 
 
@@ -29,7 +29,10 @@ def test_row_policies_and_secrets(pg, tenants):
     a, b = tenants
     with psycopg.connect(pg[0]) as admin:
         admin.execute(
-            "insert into storage.objects values('autoclip-media',%s,'{}'),('autoclip-media',%s,'{}')",
+            (
+                "insert into storage.objects "
+                "values('autoclip-media',%s,'{}'),('autoclip-media',%s,'{}')"
+            ),
             (f"{a}/uploads/a.mp4", f"{b}/uploads/b.mp4"),
         )
     with store.connection() as db:
@@ -169,7 +172,8 @@ def test_paid_submit_lost_receipt_is_not_replayed(tenants, monkeypatch):
     monkeypatch.setenv("HIGGSFIELD_KEY", "sandbox")
     with store.connection() as db:
         j = store.reserve(db, uid, order(), True)
-        # Isolate this worker tick from earlier fixture jobs without changing anything outside the test database.
+        # Isolate this worker tick from earlier fixture jobs without changing
+        # anything outside the test database.
         db.execute(
             "update public.autoclip_jobs set status='review' where id<>%s and status='queued'",
             (j["id"],),
@@ -238,7 +242,10 @@ def test_price_ceiling_expired_tier_and_private_source(tenants, monkeypatch):
             store.reserve(db, a, order(max_credits=2), True)
         assert store.account(db, a)["credits_available"] == 20
         db.execute(
-            "update public.autoclip_accounts set paid_until=now()-interval '1 day' where user_id=%s",
+            (
+                "update public.autoclip_accounts set paid_until=now()-interval '1 day' "
+                "where user_id=%s"
+            ),
             (b,),
         )
         with pytest.raises(HTTPException, match="subscription"):
@@ -280,7 +287,7 @@ def test_async_provider_receipts_and_worker_contract(tenants, monkeypatch):
     for kind, data, op in cases:
         seen = []
 
-        def deliver(req):
+        def deliver(req, seen=seen):
             import json
 
             seen.append(json.loads(req.content))
@@ -496,7 +503,11 @@ def test_refund_before_grant_dispute_reinstatement_and_spent_balance(tenants, mo
     monkeypatch.setattr(billing, "stripe", mockstripe)
     with store.connection() as db:
         db.execute(
-            "update public.autoclip_accounts set stripe_customer=%s,credits_available=0,tier='free',paid_until=null where user_id=%s",
+            (
+                "update public.autoclip_accounts set "
+                "stripe_customer=%s,credits_available=0,tier='free',paid_until=null "
+                "where user_id=%s"
+            ),
             (cust, a),
         )
         billing.recognize(db, refund(200, 1))
@@ -548,7 +559,10 @@ def test_queued_expired_entitlement_never_submits(tenants, monkeypatch):
             (job["id"],),
         )
         db.execute(
-            "update public.autoclip_accounts set paid_until=now()-interval '1 hour' where user_id=%s",
+            (
+                "update public.autoclip_accounts set paid_until=now()-interval '1 hour' "
+                "where user_id=%s"
+            ),
             (a,),
         )
     assert dispatch.tick(None) and not calls
@@ -604,7 +618,10 @@ def test_accepted_receipt_polls_without_resubmitting_and_requires_owned_output(
             True,
         )
         db.execute(
-            "update public.autoclip_jobs set status='review' where id<>%s and status in ('queued','running')",
+            (
+                "update public.autoclip_jobs set status='review' where id<>%s and status "
+                "in ('queued','running')"
+            ),
             (row["id"],),
         )
     calls = []
@@ -630,7 +647,10 @@ def test_accepted_receipt_polls_without_resubmitting_and_requires_owned_output(
         def ready():
             with store.connection() as db:
                 db.execute(
-                    "update public.autoclip_jobs set updated_at=now()-interval '1 minute' where id=%s",
+                    (
+                        "update public.autoclip_jobs set updated_at=now()-interval '1 "
+                        "minute' where id=%s"
+                    ),
                     (row["id"],),
                 )
 
@@ -646,7 +666,10 @@ def test_accepted_receipt_polls_without_resubmitting_and_requires_owned_output(
                 and r["provider_id"] == "paid-receipt"
             )
             db.execute(
-                "update public.autoclip_accounts set paid_until=now()-interval '1 hour' where user_id=%s",
+                (
+                    "update public.autoclip_accounts set paid_until=now()-interval '1 "
+                    "hour' where user_id=%s"
+                ),
                 (a,),
             )
         with psycopg.connect(pg[0]) as db:

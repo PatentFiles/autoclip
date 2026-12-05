@@ -89,10 +89,15 @@ def rule(pid):
     return (Policy.model_validate_json(row["config"]), dict(row)) if row else (Policy(), {})
 
 
-STOCK = """FROM youtube_candidates i JOIN jobs j ON j.id=i.job_id JOIN clips c ON c.job_id=j.id
- JOIN exports e ON e.id=(SELECT ex.id FROM exports ex WHERE ex.clip_id=c.id AND ex.base_export_id IS NULL ORDER BY ex.created_at DESC, ex.rowid DESC LIMIT 1)
- WHERE i.profile_id=? AND j.status='done' AND c.status!='discarded'
- AND NOT EXISTS(SELECT 1 FROM archived_jobs a WHERE a.job_id=j.id)"""
+STOCK = (
+    "FROM youtube_candidates i JOIN jobs j ON j.id=i.job_id JOIN clips c "
+    "ON c.job_id=j.id\n JOIN exports e ON e.id=(SELECT ex.id FROM exports "
+    "ex WHERE ex.clip_id=c.id AND ex.base_export_id IS NULL ORDER BY "
+    "ex.created_at DESC, ex.rowid DESC LIMIT 1)\n WHERE i.profile_id=? AND "
+    "j.status='done' AND c.status!='discarded'\n AND NOT EXISTS(SELECT 1 "
+    "FROM archived_jobs a WHERE "
+    "a.job_id=j.id)"
+)
 
 
 def stock(pid):
@@ -116,9 +121,13 @@ def vault(pid):
         upcoming = {
             r[0]
             for r in db.execute(
-                """SELECT s.clip_id FROM youtube_slots s WHERE s.profile_id=? AND (
-            s.state='pending' OR EXISTS(SELECT 1 FROM studio_deliveries d WHERE d.profile_id=s.profile_id
-            AND d.export_id=s.export_id AND d.due=s.due AND d.status IN ('queued','sending')))""",
+                (
+                    "SELECT s.clip_id FROM youtube_slots s WHERE s.profile_id=? AND (\n    "
+                    "        s.state='pending' OR EXISTS(SELECT 1 FROM studio_deliveries d "
+                    "WHERE d.profile_id=s.profile_id\n            AND "
+                    "d.export_id=s.export_id AND d.due=s.due AND d.status IN ('queued',"
+                    "'sending')))"
+                ),
                 (pid,),
             )
         }
@@ -136,9 +145,14 @@ def status(pid: str):
         failures = [
             dict(r)
             for r in db.execute(
-                """SELECT i.video_id,c.title,i.detail,i.job_id,j.error,i.state FROM youtube_candidates i
-            JOIN youtube_catalog c USING(profile_id,video_id) LEFT JOIN jobs j ON j.id=i.job_id
-            WHERE i.profile_id=? AND (i.state='failed' OR j.status='failed') ORDER BY i.rowid DESC LIMIT 12""",
+                (
+                    "SELECT i.video_id,c.title,i.detail,i.job_id,j.error,i.state FROM "
+                    "youtube_candidates i\n            JOIN youtube_catalog c "
+                    "USING(profile_id,video_id) LEFT JOIN jobs j ON j.id=i.job_id\n        "
+                    "    WHERE i.profile_id=? AND (i.state='failed' OR j.status='failed') "
+                    "ORDER BY i.rowid DESC LIMIT "
+                    "12"
+                ),
                 (pid,),
             )
         ]
@@ -149,7 +163,15 @@ def status(pid: str):
         releases = [
             dict(r)
             for r in db.execute(
-                "SELECT * FROM (SELECT s.due,s.state,s.detail,c.title,'Release' kind FROM youtube_slots s JOIN clips c ON c.id=s.clip_id WHERE s.profile_id=? UNION ALL SELECT a.due,a.state,a.detail,c.title,'Archive' kind FROM youtube_archives a JOIN clips c ON c.id=a.clip_id WHERE a.profile_id=?) ORDER BY state IN ('blocked','missed') DESC,due DESC LIMIT 30",
+                (
+                    "SELECT * FROM (SELECT s.due,s.state,s.detail,c.title,'Release' kind "
+                    "FROM youtube_slots s JOIN clips c ON c.id=s.clip_id WHERE "
+                    "s.profile_id=? UNION ALL SELECT a.due,a.state,a.detail,c.title,"
+                    "'Archive' kind FROM youtube_archives a JOIN clips c ON c.id=a.clip_id "
+                    "WHERE a.profile_id=?) ORDER BY state IN ('blocked','missed') DESC,due "
+                    "DESC LIMIT "
+                    "30"
+                ),
                 (pid, pid),
             )
         ]
@@ -175,7 +197,14 @@ def save_policy(pid: str, body: Policy):
 
     brief = get_campaign(pid, body.reward_id) if body.reward_id and body.publish else None
     if brief and brief["approval"]:
-        raise HTTPException(422, "This campaign requires draft approval per video. Build the vault here and approve releases in Upload queue.")
+        raise HTTPException(
+            422,
+            (
+                "This campaign requires draft approval per video. Build the vault here "
+                "and approve releases in Upload "
+                "queue."
+            ),
+        )
     connections = {d["key"]: d for d in studio.destinations(pid)}
     for target in ([*body.destinations] if body.publish else []) + (
         [body.archive] if body.archive else []
@@ -208,12 +237,18 @@ def save_policy(pid: str, body: Policy):
             db.execute("DELETE FROM youtube_watch WHERE profile_id=?", (pid,))
             if not body.history:
                 db.execute(
-                    "UPDATE youtube_candidates SET state='baseline' WHERE profile_id=? AND state='available'",
+                    (
+                        "UPDATE youtube_candidates SET state='baseline' WHERE profile_id=? AND "
+                        "state='available'"
+                    ),
                     (pid,),
                 )
             else:
                 db.execute(
-                    "UPDATE youtube_candidates SET state='available' WHERE profile_id=? AND state='baseline'",
+                    (
+                        "UPDATE youtube_candidates SET state='available' WHERE profile_id=? "
+                        "AND state='baseline'"
+                    ),
                     (pid,),
                 )
         db.execute(
@@ -239,7 +274,11 @@ def retry_source(pid: str, vid: str):
     studio.ensure_profile(pid)
     with connection() as db:
         changed = db.execute(
-            "UPDATE youtube_candidates SET state='available',detail='',claimed_day='' WHERE profile_id=? AND video_id=? AND state='failed'",
+            (
+                "UPDATE youtube_candidates SET state='available',detail='',"
+                "claimed_day='' WHERE profile_id=? AND video_id=? AND "
+                "state='failed'"
+            ),
             (pid, vid),
         ).rowcount
         if not changed:
@@ -275,8 +314,11 @@ def note(pid, message):
 def remember(pid, cid, videos):
     with connection() as db:
         db.executemany(
-            """INSERT OR IGNORE INTO youtube_candidates(profile_id,video_id,channel_id,published,job_id)
-            VALUES(?,?,?,?,?)""",
+            (
+                "INSERT OR IGNORE INTO youtube_candidates(profile_id,video_id,"
+                "channel_id,published,job_id)\n            VALUES(?,?,?,?,"
+                "?)"
+            ),
             ((pid, v["id"], cid, v["published"], new_id()) for v in videos),
         )
 
@@ -309,7 +351,10 @@ def discover(pid, policy):
                         break
                     with connection() as db:
                         old = db.execute(
-                            "SELECT published FROM youtube_catalog WHERE profile_id=? AND video_id=?",
+                            (
+                                "SELECT published FROM youtube_catalog WHERE profile_id=? AND "
+                                "video_id=?"
+                            ),
                             (pid, target),
                         ).fetchone()
                     if (
@@ -327,7 +372,10 @@ def discover(pid, policy):
             if cursor and policy.history and tail:
                 with connection() as db:
                     available = db.execute(
-                        "SELECT count(*) FROM youtube_candidates WHERE profile_id=? AND channel_id=? AND state='available'",
+                        (
+                            "SELECT count(*) FROM youtube_candidates WHERE profile_id=? AND "
+                            "channel_id=? AND state='available'"
+                        ),
                         (pid, cid),
                     ).fetchone()[0]
                 if available < policy.source_limit:
@@ -363,7 +411,11 @@ def claim(pid, policy, now):
     with connection() as db:
         db.execute("BEGIN IMMEDIATE")
         used = db.execute(
-            "SELECT claimed_day FROM youtube_candidates WHERE profile_id=? AND substr(claimed_day,1,10)=?",
+            (
+                "SELECT claimed_day FROM youtube_candidates WHERE profile_id=? AND "
+                "substr(claimed_day,1,"
+                "10)=?"
+            ),
             (pid, day),
         ).fetchall()
         if len(used) >= policy.source_limit or (
@@ -372,14 +424,22 @@ def claim(pid, policy, now):
             return None
         allowed = ",".join("?" for _ in policy.channels)
         row = db.execute(
-            f"""SELECT i.* FROM youtube_candidates i JOIN youtube_channels c USING(profile_id,channel_id)
-            WHERE i.profile_id=? AND i.state='available' AND i.channel_id IN ({allowed})
-            ORDER BY i.published DESC,i.rowid LIMIT 1""",
+            (
+                "SELECT i.* FROM youtube_candidates i JOIN youtube_channels c "
+                "USING(profile_id,channel_id)\n"
+                "            WHERE i.profile_id=? AND i.state='available' "
+                f"AND i.channel_id IN ({allowed})\n"
+                "            ORDER BY i.published DESC,i.rowid LIMIT 1"
+            ),
             (pid, *policy.channels),
         ).fetchone()
         if row:
             db.execute(
-                "UPDATE youtube_candidates SET state='importing',claimed_day=?,attempts=attempts+1 WHERE profile_id=? AND video_id=?",
+                (
+                    "UPDATE youtube_candidates SET state='importing',claimed_day=?,"
+                    "attempts=attempts+1 WHERE profile_id=? AND "
+                    "video_id=?"
+                ),
                 (slot, pid, row["video_id"]),
             )
         return dict(row) if row else None
@@ -404,7 +464,11 @@ def source_for(pid, item):
 def update_item(pid, vid, state, detail="", source=None):
     with connection() as db:
         db.execute(
-            "UPDATE youtube_candidates SET state=?,detail=?,source_id=coalesce(?,source_id) WHERE profile_id=? AND video_id=?",
+            (
+                "UPDATE youtube_candidates SET state=?,detail=?,source_id=coalesce(?,"
+                "source_id) WHERE profile_id=? AND "
+                "video_id=?"
+            ),
             (state, str(detail)[:850], source, pid, vid),
         )
 
@@ -417,7 +481,11 @@ async def produce(pid, policy, now, remaining):
         timestamps = [
             r[0]
             for r in db.execute(
-                "SELECT claimed_day FROM youtube_candidates WHERE profile_id=? AND substr(claimed_day,1,10)=?",
+                (
+                    "SELECT claimed_day FROM youtube_candidates WHERE profile_id=? AND "
+                    "substr(claimed_day,1,"
+                    "10)=?"
+                ),
                 (pid, day),
             )
         ]
@@ -477,15 +545,15 @@ def release_slots(policy, now):
 
 def make_draft(policy, record, local, targets, archive=False):
     cid = record["clip_id"]
-    fields = dict(
-        ids=[cid],
-        exports={cid: record["export_id"]},
-        assignments={cid: targets},
-        first=local.isoformat(),
-        timezone="UTC" if archive else policy.timezone,
-        options=policy.options,
-        hashtags=policy.hashtags,
-    )
+    fields = {
+        "ids": [cid],
+        "exports": {cid: record["export_id"]},
+        "assignments": {cid: targets},
+        "first": local.isoformat(),
+        "timezone": "UTC" if archive else policy.timezone,
+        "options": policy.options,
+        "hashtags": policy.hashtags,
+    }
     if not archive:
         # Reuse the highlight analysis so unattended slots get substantive copy without
         # a second model call. The normal planner still applies each account's limits.
@@ -511,7 +579,10 @@ def dispatch(pid, table, record, stamp, draft):
         raise ValueError("Unknown outbox table.")
     with connection() as db:
         db.execute(
-            f"INSERT OR IGNORE INTO {table}(profile_id,due,clip_id,export_id,draft) VALUES(?,?,?,?,?)",
+            (
+                f"INSERT OR IGNORE INTO {table}(profile_id,due,clip_id,export_id,draft) "
+                "VALUES(?,?,?,?,?)"
+            ),
             (pid, stamp, record["clip_id"], record["export_id"], draft.model_dump_json()),
         )
         pending = db.execute(
@@ -521,10 +592,18 @@ def dispatch(pid, table, record, stamp, draft):
         return
     from .monitor_delivery import GRACE, HELD, REPLANNING
 
-    if table == "youtube_slots" and datetime.fromisoformat(pending["due"]) < datetime.now(UTC) - GRACE:
+    if (
+        table == "youtube_slots"
+        and datetime.fromisoformat(pending["due"]) < datetime.now(UTC) - GRACE
+    ):
         with connection() as db:
-            db.execute("UPDATE youtube_slots SET state='missed',detail=? WHERE profile_id=? AND due=? AND state='pending'",
-                       (HELD, pid, pending["due"]))
+            db.execute(
+                (
+                    "UPDATE youtube_slots SET state='missed',detail=? WHERE profile_id=? "
+                    "AND due=? AND state='pending'"
+                ),
+                (HELD, pid, pending["due"]),
+            )
         return
     retained = publishing.Draft.model_validate_json(pending["draft"])
     # Idempotent outbox commit; recovery can find a successfully scheduled release after restart.
@@ -532,7 +611,11 @@ def dispatch(pid, table, record, stamp, draft):
         existing = {
             ":".join(r)
             for r in db.execute(
-                "SELECT destination_profile,connector,channel FROM studio_deliveries WHERE profile_id=? AND due=? AND export_id=?",
+                (
+                    "SELECT destination_profile,connector,channel FROM studio_deliveries "
+                    "WHERE profile_id=? AND due=? AND "
+                    "export_id=?"
+                ),
                 (pid, pending["due"], pending["export_id"]),
             )
         }
@@ -540,8 +623,11 @@ def dispatch(pid, table, record, stamp, draft):
     try:
         if not exists:
             _, digest = deliveries.build_plan(pid, retained)
-            deliveries.commit_schedule(pid, deliveries.Schedule(draft=retained, digest=digest),
-                                       origin="monitor" if table == "youtube_slots" else "archive")
+            deliveries.commit_schedule(
+                pid,
+                deliveries.Schedule(draft=retained, digest=digest),
+                origin="monitor" if table == "youtube_slots" else "archive",
+            )
         state, detail = "scheduled", ""
     except Exception as exc:
         # A partially delivered slot may only ever replan its remaining destinations.
@@ -550,7 +636,10 @@ def dispatch(pid, table, record, stamp, draft):
         detail = str(getattr(exc, "detail", exc))[:800]
     with connection() as db:
         db.execute(
-            f"UPDATE {table} SET state=?,detail=? WHERE profile_id=? AND clip_id=? AND state='pending'",
+            (
+                f"UPDATE {table} SET state=?,detail=? WHERE profile_id=? "
+                "AND clip_id=? AND state='pending'"
+            ),
             (state, detail, pid, pending["clip_id"]),
         )
 
@@ -592,7 +681,10 @@ def plan_releases(pid, policy, now):
                 dispatch(pid, "youtube_archives", r, local.replace(tzinfo=UTC).isoformat(), draft)
                 with connection() as db:
                     if db.execute(
-                        "SELECT 1 FROM youtube_archives WHERE profile_id=? AND clip_id=? AND state='blocked'",
+                        (
+                            "SELECT 1 FROM youtube_archives WHERE profile_id=? AND clip_id=? AND "
+                            "state='blocked'"
+                        ),
                         (pid, r["clip_id"]),
                     ).fetchone():
                         break
@@ -634,17 +726,26 @@ def plan_releases(pid, policy, now):
 def init():
     catalog.init_tables()
     with connection() as db:
-        db.execute("""CREATE TABLE IF NOT EXISTS youtube_archives(
-            profile_id TEXT NOT NULL,due TEXT NOT NULL,clip_id TEXT NOT NULL,export_id TEXT NOT NULL,
-            draft TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'pending',detail TEXT NOT NULL DEFAULT '',
-            PRIMARY KEY(profile_id,clip_id))""")
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS youtube_archives(\n            profile_id "
+            "TEXT NOT NULL,due TEXT NOT NULL,clip_id TEXT NOT NULL,export_id TEXT "
+            "NOT NULL,\n            draft TEXT NOT NULL,state TEXT NOT NULL "
+            "DEFAULT 'pending',detail TEXT NOT NULL DEFAULT '',\n            "
+            "PRIMARY KEY(profile_id,"
+            "clip_id))"
+        )
 
 
 def recover():
     with connection() as db:
-        db.execute("""UPDATE youtube_candidates SET state=CASE WHEN EXISTS(SELECT 1 FROM jobs j WHERE j.id=youtube_candidates.job_id)
-                   THEN 'queued' ELSE 'available' END,claimed_day=CASE WHEN EXISTS(SELECT 1 FROM jobs j WHERE j.id=youtube_candidates.job_id)
-                   THEN claimed_day ELSE '' END WHERE state='importing'""")
+        db.execute(
+            "UPDATE youtube_candidates SET state=CASE WHEN EXISTS(SELECT 1 FROM "
+            "jobs j WHERE j.id=youtube_candidates.job_id)\n                   THEN "
+            "'queued' ELSE 'available' END,claimed_day=CASE WHEN EXISTS(SELECT 1 "
+            "FROM jobs j WHERE j.id=youtube_candidates.job_id)\n                   "
+            "THEN claimed_day ELSE '' END WHERE "
+            "state='importing'"
+        )
 
 
 async def tick(pid, now):
@@ -665,7 +766,11 @@ async def tick(pid, now):
     _, total = vault(pid)
     with connection() as db:
         active = db.execute(
-            """SELECT count(*) FROM jobs j JOIN youtube_candidates i ON i.job_id=j.id WHERE i.profile_id=? AND j.status IN ('queued','running')""",
+            (
+                "SELECT count(*) FROM jobs j JOIN youtube_candidates i ON "
+                "i.job_id=j.id WHERE i.profile_id=? AND j.status IN ('queued',"
+                "'running')"
+            ),
             (pid,),
         ).fetchone()[0]
         pending = db.execute(

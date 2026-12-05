@@ -67,9 +67,11 @@ def build_windows(
         window_end_time = window_start_time + window_s
 
         last = cursor
-        while (last + 1 < total_words
-               and transcript.words[last + 1].end <= window_end_time
-               and (max_words is None or last - cursor + 1 < max_words)):
+        while (
+            last + 1 < total_words
+            and transcript.words[last + 1].end <= window_end_time
+            and (max_words is None or last - cursor + 1 < max_words)
+        ):
             last += 1
 
         windows.append(_make_window(transcript, cursor, last))
@@ -134,9 +136,16 @@ async def detect(
 ) -> list[Clip]:
     """Run detection across the whole transcript and return ranked clips."""
     # Local models need a bounded prompt plus room to generate structured output.
-    windows = (build_windows(transcript, window_s=min(120.0, config.max_duration_s + 30.0),
-                             overlap_s=min(20.0, config.max_duration_s / 2), max_words=300)
-               if provider.name == "ollama" else build_windows(transcript))
+    windows = (
+        build_windows(
+            transcript,
+            window_s=min(120.0, config.max_duration_s + 30.0),
+            overlap_s=min(20.0, config.max_duration_s / 2),
+            max_words=300,
+        )
+        if provider.name == "ollama"
+        else build_windows(transcript)
+    )
     if not windows:
         raise HighlightError("The transcript is empty, so there is nothing to clip.")
 
@@ -177,7 +186,9 @@ async def detect(
     candidates = [c for group in results for c in group]
 
     if not candidates and errors:
-        raise HighlightError(f"Highlight analysis failed in {len(errors)} of {len(windows)} windows: {errors[0]}")
+        raise HighlightError(
+            f"Highlight analysis failed in {len(errors)} of {len(windows)} windows: {errors[0]}"
+        )
 
     if not candidates:
         raise HighlightError(

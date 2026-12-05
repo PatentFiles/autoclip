@@ -9,20 +9,18 @@ from email import policy
 from email.parser import BytesParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
-from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import av
 import pytest
-from fastapi import FastAPI, HTTPException
-from fastapi.testclient import TestClient
-from PIL import Image
-
 from autoclip.api import restyle
 from autoclip.db import store
 from autoclip.db.models import Source
 from autoclip.pipeline import cinema_motion as motion
 from autoclip.pipeline.ffmpeg import ffmpeg_path, probe
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from PIL import Image
 
 
 def source(tmp_path, duration=1.375):

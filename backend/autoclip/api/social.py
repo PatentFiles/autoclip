@@ -1,6 +1,8 @@
 """Connect a saved artist profile to specific channels on a Postiz workspace."""
+
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import re
@@ -22,11 +24,13 @@ SERVICE = "AutoClip.Postiz"
 def _profile(profile_id: str):
     # Imported lazily because studio dispatches queue entries to this adapter.
     from .studio import ensure_profile
+
     ensure_profile(profile_id)
 
 
-router = APIRouter(prefix="/api/social/profiles/{profile_id}", tags=["social"],
-                   dependencies=[Depends(_profile)])
+router = APIRouter(
+    prefix="/api/social/profiles/{profile_id}", tags=["social"], dependencies=[Depends(_profile)]
+)
 
 
 class GatewayConfig(BaseModel):
@@ -56,7 +60,9 @@ def _schema(conn):
 def _record(profile_id: str):
     with db.connection() as conn:
         _schema(conn)
-        return conn.execute("SELECT * FROM social_gateway WHERE profile_id=?", (profile_id,)).fetchone()
+        return conn.execute(
+            "SELECT * FROM social_gateway WHERE profile_id=?", (profile_id,)
+        ).fetchone()
 
 
 def bound_channels(profile_id: str) -> list[dict]:
@@ -86,18 +92,20 @@ def _client(row):
 
 
 def _remove_key(ref: str):
-    try:
+    with contextlib.suppress(PasswordDeleteError):
         keyring.delete_password(SERVICE, ref)
-    except PasswordDeleteError:
-        pass
 
 
 @router.get("/postiz")
 def configuration(profile_id: str) -> dict:
     row = _record(profile_id)
     base = row["api_url"] if row else gateway.LOCAL_API
-    return {"configured": bool(row), "api_url": base, "workspace_url": gateway.workspace_url(base),
-            "channels": json.loads(row["channels"]) if row else []}
+    return {
+        "configured": bool(row),
+        "api_url": base,
+        "workspace_url": gateway.workspace_url(base),
+        "channels": json.loads(row["channels"]) if row else [],
+    }
 
 
 @router.put("/postiz")
@@ -111,7 +119,9 @@ def configure(profile_id: str, value: GatewayConfig) -> dict:
         try:
             previous_key = keyring.get_password(SERVICE, working["key_ref"])
         except KeyringError as exc:
-            raise HTTPException(503, "Unlock this computer's credential store and try again.") from exc
+            raise HTTPException(
+                503, "Unlock this computer's credential store and try again."
+            ) from exc
         if previous_key == key:
             return configuration(profile_id)
     with gateway.client(base, key) as session:
@@ -125,11 +135,14 @@ def configure(profile_id: str, value: GatewayConfig) -> dict:
         with db.connection() as conn:
             _schema(conn)
             conn.execute("BEGIN IMMEDIATE")
-            old = conn.execute("SELECT key_ref FROM social_gateway WHERE profile_id=?",
-                               (profile_id,)).fetchone()
+            old = conn.execute(
+                "SELECT key_ref FROM social_gateway WHERE profile_id=?", (profile_id,)
+            ).fetchone()
             # A different key may be for a different organization on the same server.
-            conn.execute("INSERT OR REPLACE INTO social_gateway(profile_id,api_url,key_ref) "
-                         "VALUES(?,?,?)", (profile_id, base, ref))
+            conn.execute(
+                "INSERT OR REPLACE INTO social_gateway(profile_id,api_url,key_ref) VALUES(?,?,?)",
+                (profile_id, base, ref),
+            )
             if old:
                 conn.execute("DELETE FROM social_media_cache WHERE key_ref=?", (old["key_ref"],))
     except Exception:
@@ -145,10 +158,16 @@ def previous_workspaces(profile_id: str) -> list[dict]:
     """Workspaces already authorized by this local operator. Return no credentials."""
     with db.connection() as conn:
         _schema(conn)
-        return [dict(r) for r in conn.execute("""
+        return [
+            dict(r)
+            for r in conn.execute(
+                """
             SELECT p.id AS profile_id,p.name,g.api_url
             FROM social_gateway g JOIN studio_profiles p ON p.id=g.profile_id
-            WHERE g.profile_id<>? ORDER BY p.name""", (profile_id,))]
+            WHERE g.profile_id<>? ORDER BY p.name""",
+                (profile_id,),
+            )
+        ]
 
 
 @router.post("/reuse/{source_profile}")
@@ -156,8 +175,9 @@ def reuse_workspace(profile_id: str, source_profile: str) -> dict:
     if _record(profile_id):
         raise HTTPException(409, "Disconnect this profile's current workspace before switching it.")
     source = _required(source_profile)
-    return configure(profile_id, GatewayConfig(api_url=source["api_url"],
-                                                api_key=SecretStr(_get_key(source))))
+    return configure(
+        profile_id, GatewayConfig(api_url=source["api_url"], api_key=SecretStr(_get_key(source)))
+    )
 
 
 @router.delete("/postiz")
@@ -165,8 +185,9 @@ def forget(profile_id: str) -> dict:
     with db.connection() as conn:
         _schema(conn)
         conn.execute("BEGIN IMMEDIATE")
-        row = conn.execute("SELECT key_ref FROM social_gateway WHERE profile_id=?",
-                           (profile_id,)).fetchone()
+        row = conn.execute(
+            "SELECT key_ref FROM social_gateway WHERE profile_id=?", (profile_id,)
+        ).fetchone()
         if row:
             _remove_key(row["key_ref"])
             conn.execute("DELETE FROM social_media_cache WHERE key_ref=?", (row["key_ref"],))
@@ -198,8 +219,10 @@ def bind_channels(profile_id: str, value: Channels) -> dict:
     if any(i not in available for i in chosen):
         raise HTTPException(409, "A selected channel is unavailable. Refresh the channel list.")
     with db.connection() as conn:
-        changed = conn.execute("UPDATE social_gateway SET channels=? WHERE profile_id=? AND key_ref=?",
-                               (json.dumps([available[i] for i in chosen]), profile_id, row["key_ref"]))
+        changed = conn.execute(
+            "UPDATE social_gateway SET channels=? WHERE profile_id=? AND key_ref=?",
+            (json.dumps([available[i] for i in chosen]), profile_id, row["key_ref"]),
+        )
         if changed.rowcount != 1:
             raise HTTPException(409, "Workspace settings changed. Refresh and reselect channels.")
     return configuration(profile_id)
@@ -213,14 +236,24 @@ def _bound(row, channel_id: str) -> dict:
 
 
 def _reddit_rules(session, channel_id, subreddit):
-    result = gateway.request(session, "POST", "integration-trigger/" + channel_id,
-                             json={"methodName": "restrictions", "data": {"subreddit": "r/" + subreddit}})
+    result = gateway.request(
+        session,
+        "POST",
+        "integration-trigger/" + channel_id,
+        json={"methodName": "restrictions", "data": {"subreddit": "r/" + subreddit}},
+    )
     info = result.get("output") if isinstance(result, dict) else None
     if not isinstance(info, dict) or not isinstance(info.get("allow"), list):
         raise HTTPException(502, "Postiz could not verify the posting rules for this subreddit.")
-    return {"allows_media": "media" in info["allow"], "flair_required": bool(info.get("is_flair_required")),
-            "flairs": [{"id": f["id"], "name": f.get("name") or f["id"]}
-                       for f in info.get("flairs", []) if isinstance(f, dict) and f.get("id")]}
+    return {
+        "allows_media": "media" in info["allow"],
+        "flair_required": bool(info.get("is_flair_required")),
+        "flairs": [
+            {"id": f["id"], "name": f.get("name") or f["id"]}
+            for f in info.get("flairs", [])
+            if isinstance(f, dict) and f.get("id")
+        ],
+    }
 
 
 @router.get("/channels/{channel_id}/reddit/{name}")
@@ -238,14 +271,17 @@ def _media(session, key_ref: str, path: Path, mime: str) -> dict:
     with path.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
     with db.connection() as conn:
-        cached = conn.execute("SELECT media FROM social_media_cache WHERE key_ref=? AND digest=?",
-                              (key_ref, digest)).fetchone()
+        cached = conn.execute(
+            "SELECT media FROM social_media_cache WHERE key_ref=? AND digest=?", (key_ref, digest)
+        ).fetchone()
     if cached:
         return json.loads(cached["media"])
     media = gateway.upload(session, path, mime)
     with db.connection() as conn:
-        conn.execute("INSERT OR REPLACE INTO social_media_cache VALUES(?,?,?)",
-                     (key_ref, digest, json.dumps(media)))
+        conn.execute(
+            "INSERT OR REPLACE INTO social_media_cache VALUES(?,?,?)",
+            (key_ref, digest, json.dumps(media)),
+        )
     return media
 
 
@@ -262,8 +298,16 @@ def _when(value) -> datetime:
     return value.astimezone(UTC)
 
 
-def publish(profile_id: str, channel_id: str, clip_path, metadata: dict, options: dict,
-            *, thumbnail=None, scheduled_at=None) -> dict:
+def publish(
+    profile_id: str,
+    channel_id: str,
+    clip_path,
+    metadata: dict,
+    options: dict,
+    *,
+    thumbnail=None,
+    scheduled_at=None,
+) -> dict:
     row = _required(profile_id)
     channel = _bound(row, channel_id)
     platform = channel["platform"]
@@ -299,8 +343,12 @@ def publish(profile_id: str, channel_id: str, clip_path, metadata: dict, options
             cover = Path(thumbnail)
             if cover.suffix.lower() not in {".jpg", ".jpeg", ".png", ".webp"}:
                 raise HTTPException(422, "Use a JPEG, WebP, or PNG video thumbnail.")
-            mime = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png",
-                    ".webp": "image/webp"}[cover.suffix.lower()]
+            mime = {
+                ".jpg": "image/jpeg",
+                ".jpeg": "image/jpeg",
+                ".png": "image/png",
+                ".webp": "image/webp",
+            }[cover.suffix.lower()]
             poster = _media(session, row["key_ref"], cover, mime)["path"]
             # Postiz's local storage returns paths rooted inside its uploads
             # directory, but Reddit poster metadata requires an absolute URL.
@@ -316,23 +364,49 @@ def publish(profile_id: str, channel_id: str, clip_path, metadata: dict, options
         if current["key_ref"] != row["key_ref"]:
             raise HTTPException(409, "The linked workspace changed during upload.")
         _bound(current, channel_id)
-        response = gateway.request(session, "POST", "posts", json=gateway.build_post(
-            channel_id, settings, caption, media, when, mode))
+        response = gateway.request(
+            session,
+            "POST",
+            "posts",
+            json=gateway.build_post(channel_id, settings, caption, media, when, mode),
+        )
     # A create acknowledgement is not a platform receipt. Never retry here:
     # the gateway does not document idempotency keys for POST /posts.
-    post_id = next((p.get("postId") for p in response if isinstance(p, dict)
-                    and p.get("integration") == channel_id), None) if isinstance(response, list) else None
+    post_id = (
+        next(
+            (
+                p.get("postId")
+                for p in response
+                if isinstance(p, dict) and p.get("integration") == channel_id
+            ),
+            None,
+        )
+        if isinstance(response, list)
+        else None
+    )
     if not post_id:
-        raise HTTPException(502, "Submission unconfirmed. Check the Postiz calendar before retrying.")
+        raise HTTPException(
+            502, "Submission unconfirmed. Check the Postiz calendar before retrying."
+        )
     with db.connection() as conn:
-        conn.execute("INSERT OR REPLACE INTO social_receipts VALUES(?,?,?,?,?,?)",
-                     (profile_id, post_id, channel_id, row["api_url"], when.isoformat(),
-                      handoff or "native"))
+        conn.execute(
+            "INSERT OR REPLACE INTO social_receipts VALUES(?,?,?,?,?,?)",
+            (
+                profile_id,
+                post_id,
+                channel_id,
+                row["api_url"],
+                when.isoformat(),
+                handoff or "native",
+            ),
+        )
     result = {"id": post_id, "status": "draft" if handoff == "review" else "submitted"}
     if handoff:
-        result["warning"] = ("Open the draft in Postiz to review, schedule or publish."
-                             if handoff == "review" else
-                             "Finish publishing from the account's TikTok inbox after delivery.")
+        result["warning"] = (
+            "Open the draft in Postiz to review, schedule or publish."
+            if handoff == "review"
+            else "Finish publishing from the account's TikTok inbox after delivery."
+        )
     return result
 
 
@@ -340,24 +414,45 @@ def publish(profile_id: str, channel_id: str, clip_path, metadata: dict, options
 def receipt_status(profile_id: str, post_id: str) -> dict:
     row = _required(profile_id)
     with db.connection() as conn:
-        saved = conn.execute("SELECT * FROM social_receipts WHERE profile_id=? AND post_id=?",
-                             (profile_id, post_id)).fetchone()
+        saved = conn.execute(
+            "SELECT * FROM social_receipts WHERE profile_id=? AND post_id=?", (profile_id, post_id)
+        ).fetchone()
     if not saved or saved["api_url"] != row["api_url"]:
         raise HTTPException(404, "No matching Postiz submission in this profile.")
     when = _when(saved["date"])
     with _client(row) as session:
-        result = gateway.request(session, "GET", "posts", params={
-            "startDate": (when - timedelta(days=1)).isoformat(),
-            "endDate": (when + timedelta(days=1)).isoformat(),
-        })
+        result = gateway.request(
+            session,
+            "GET",
+            "posts",
+            params={
+                "startDate": (when - timedelta(days=1)).isoformat(),
+                "endDate": (when + timedelta(days=1)).isoformat(),
+            },
+        )
     posts = result.get("posts", []) if isinstance(result, dict) else []
-    match = next((p for p in posts if isinstance(p, dict) and p.get("id") == post_id and
-                  (p.get("integration") or {}).get("id") == saved["channel_id"]), None)
+    match = next(
+        (
+            p
+            for p in posts
+            if isinstance(p, dict)
+            and p.get("id") == post_id
+            and (p.get("integration") or {}).get("id") == saved["channel_id"]
+        ),
+        None,
+    )
     if not match:
-        return {"id": post_id, "status": "unknown", "warning":
-                "Postiz no longer lists this post at its original date. Check its calendar."}
-    status = {"QUEUE": "scheduled", "DRAFT": "draft", "ERROR": "failed",
-              "PUBLISHED": "published"}.get(match.get("state"), "unknown")
+        return {
+            "id": post_id,
+            "status": "unknown",
+            "warning": "Postiz no longer lists this post at its original date. Check its calendar.",
+        }
+    status = {
+        "QUEUE": "scheduled",
+        "DRAFT": "draft",
+        "ERROR": "failed",
+        "PUBLISHED": "published",
+    }.get(match.get("state"), "unknown")
     # A success for TikTok's upload-only mode denotes inbox delivery.
     remote_settings = match.get("settings")
     # Self-hosted installations can return the serialized Prisma value even
@@ -367,7 +462,9 @@ def receipt_status(profile_id: str, post_id: str) -> dict:
             remote_settings = json.loads(remote_settings)
         except ValueError:
             remote_settings = {}
-    now_method = remote_settings.get("content_posting_method") if isinstance(remote_settings, dict) else None
+    now_method = (
+        remote_settings.get("content_posting_method") if isinstance(remote_settings, dict) else None
+    )
     if status == "published" and saved["mode"] in {"inbox", "review"}:
         if now_method == "UPLOAD":
             status = "delivered_to_inbox"
@@ -377,7 +474,9 @@ def receipt_status(profile_id: str, post_id: str) -> dict:
             status = "published_visibility_unconfirmed"
     receipt = {"id": post_id, "status": status}
     if status == "unknown":
-        receipt["warning"] = "Postiz did not confirm how this item was delivered. Check the destination."
+        receipt["warning"] = (
+            "Postiz did not confirm how this item was delivered. Check the destination."
+        )
     elif status == "published_visibility_unconfirmed":
         receipt["warning"] = "Postiz reports a post. Public visibility has not been confirmed."
     release_url = match.get("releaseURL") or ""

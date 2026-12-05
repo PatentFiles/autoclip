@@ -360,8 +360,9 @@ def test_read_in_partial_final_frame_is_kept():
     assert shots == [(30, 31, "cam")]
     assert sponsorship.map_ranges(ranges, shots, 30)[0]["end"] == pytest.approx(1 / 30)
 
+
 def test_multiple_cues_inside_one_whisper_segment():
     text = "Hello. This episode is sponsored by Acme. Check it out. Now back to the show."
-    words = [Word(t, i, i+.5) for i, t in enumerate(text.split())]
+    words = [Word(t, i, i + 0.5) for i, t in enumerate(text.split())]
     cues = sponsorship.transcript_cues(Transcript(words=words, segments=[Segment(text, 0, 15)]), 15)
     assert len(cues) == 1 and cues[0]["start"] == 1 and cues[0]["end"] == 10

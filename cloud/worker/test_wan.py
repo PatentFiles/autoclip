@@ -64,8 +64,8 @@ HTTPServer(("127.0.0.1",int(sys.argv[sys.argv.index("--port")+1])),H).serve_fore
         address = wan.music_diffusion.ADDRESSES[0]
         with httpx.Client(trust_env=False) as client:
             assert client.get(address + "/system_stats").json()["secret"] == ""
-        assert wan.cinema_motion.ADDRESSES == (address,)
-    assert wan.music_diffusion.ADDRESSES == old and not list(tmp_path.glob("wan-comfy-*"))
+        assert (address,) == wan.cinema_motion.ADDRESSES
+    assert old == wan.music_diffusion.ADDRESSES and not list(tmp_path.glob("wan-comfy-*"))
     with socket.socket() as sock:
         assert sock.connect_ex(("127.0.0.1", int(address.rsplit(":", 1)[1]))) != 0
 
@@ -78,7 +78,7 @@ def test_text_assembly_calls_real_wan_graph_builder(tmp_path, monkeypatch):
         assert cfg["model"] == "wan21_t2v_1_3b"
         workflow = wan.music_diffusion.graph(
             cfg["model"],
-            dict(diffusion="unet", encoder="encoder", vae="vae"),
+            {"diffusion": "unet", "encoder": "encoder", "vae": "vae"},
             cfg["prompt"],
             cfg["seed"],
             cfg["width"],

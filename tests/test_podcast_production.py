@@ -209,14 +209,14 @@ def test_profile_library_ducked_master_and_clean_shorts(initialised_db, tmp_path
             studio,
             "destinations",
             lambda pid: [
-                dict(
-                    key=pid + ":google:fixture",
-                    profile_id=pid,
-                    connector="google",
-                    id="fixture-" + pid,
-                    platform="drive",
-                    label="Local test drive",
-                )
+                {
+                    "key": pid + ":google:fixture",
+                    "profile_id": pid,
+                    "connector": "google",
+                    "id": "fixture-" + pid,
+                    "platform": "drive",
+                    "label": "Local test drive",
+                }
             ],
         )
         checked = []

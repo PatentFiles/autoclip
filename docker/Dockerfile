@@ -15,12 +15,13 @@
 FROM node:22-slim AS frontend
 
 WORKDIR /build
-COPY frontend/package.json frontend/package-lock.json* ./
+# The root lockfile owns the frontend workspace's exact dependency versions.
+COPY package.json package-lock.json ./
+COPY frontend/package.json ./frontend/package.json
 RUN npm ci --no-audit --no-fund
 
-COPY frontend/ ./
-# Vite writes into ../backend/autoclip/static, so that path has to exist.
-RUN mkdir -p /backend/autoclip && npm run build -- --outDir /backend/autoclip/static
+COPY frontend/ ./frontend/
+RUN npm run build
 
 # ---------------------------------------------------------------------------
 # Runtime base
@@ -48,7 +49,7 @@ WORKDIR /app
 
 COPY pyproject.toml README.md LICENSE ./
 COPY backend/ ./backend/
-COPY --from=frontend /backend/autoclip/static ./backend/autoclip/static
+COPY --from=frontend /build/backend/autoclip/static ./backend/autoclip/static
 
 RUN pip install --no-cache-dir .
 

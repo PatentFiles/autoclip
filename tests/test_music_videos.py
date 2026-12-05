@@ -1,16 +1,15 @@
 import json
-from pathlib import Path
 import subprocess
 import time
+from pathlib import Path
 
 import numpy as np
 import pytest
-from fastapi import HTTPException
-
 from autoclip.api import music_videos as api
 from autoclip.db import store
 from autoclip.db.models import Source
 from autoclip.pipeline import ffmpeg, music_diffusion, music_edit
+from fastapi import HTTPException
 
 
 @pytest.fixture()
@@ -93,7 +92,7 @@ def test_plan_local_cloud_requires_consent_and_resumes(song, monkeypatch):
     assert cfg["shots"][-1]["end"] == pytest.approx(cfg["duration"]) and cfg[
         "duration"
     ] == pytest.approx(8.71, abs=0.002)
-    for a, b in zip(cfg["shots"], cfg["shots"][1:]):
+    for a, b in zip(cfg["shots"], cfg["shots"][1:], strict=False):
         assert a["end"] == b["start"]
     assert cfg["remaining_shots"] == len(cfg["shots"])
     assert cfg["cloud_billable_seconds"] >= cfg["duration"]

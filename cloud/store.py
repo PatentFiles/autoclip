@@ -93,16 +93,21 @@ def reserve(db, uid, order, enabled):
     ):
         raise HTTPException(404, "Source file is unavailable.")
     count = db.execute(
-        """select count(*) as n from public.autoclip_jobs
-                        where user_id=%s and status in ('queued','submitting','running','review')""",
+        (
+            "select count(*) as n from public.autoclip_jobs\n                        "
+            "where user_id=%s and status in ('queued','submitting','running','review')"
+        ),
         (uid,),
     ).fetchone()["n"]
     if count >= int(os.getenv(tier.upper() + "_PARALLEL", "2" if tier == "regular" else "8")):
         raise HTTPException(429, "Your plan already has the maximum number of active jobs.")
     if order.funding == "byok":
         daily = db.execute(
-            """select count(*) as n from public.autoclip_jobs
-                            where user_id=%s and funding='byok' and created_at>=now()-interval '24 hours'""",
+            (
+                "select count(*) as n from public.autoclip_jobs\n                         "
+                "   where user_id=%s and funding='byok' and created_at>=now()-interval "
+                "'24 hours'"
+            ),
             (uid,),
         ).fetchone()["n"]
         if daily >= int(
@@ -122,12 +127,18 @@ def reserve(db, uid, order, enabled):
     if row["credits_available"] < amount:
         raise HTTPException(402, "Insufficient credit balance.")
     db.execute(
-        "update public.autoclip_accounts set credits_available=credits_available-%s, credits_reserved=credits_reserved+%s where user_id=%s",
+        (
+            "update public.autoclip_accounts set credits_available=credits_available-%s, "
+            "credits_reserved=credits_reserved+%s where user_id=%s"
+        ),
         (amount, amount, uid),
     )
     return db.execute(
-        """insert into public.autoclip_jobs(user_id,request_id,signature,capability,funding,payload,reserved_credits)
-                         values(%s,%s,%s,%s,%s,%s,%s) returning *""",
+        (
+            "insert into public.autoclip_jobs(user_id,request_id,signature,capability,fun"
+            "ding,payload,reserved_credits)\n                         "
+            "values(%s,%s,%s,%s,%s,%s,%s) returning *"
+        ),
         (uid, order.request_id, signature, order.capability, order.funding, Jsonb(data), amount),
     ).fetchone()
 
@@ -158,8 +169,11 @@ def settle(db, jid, success, *, result=None, error=None):
         (reserved, row["user_id"]),
     )
     return db.execute(
-        """update public.autoclip_jobs set status=%s,charged_credits=%s,result=%s,error=%s,updated_at=now()
-                         where id=%s returning *""",
+        (
+            "update public.autoclip_jobs set "
+            "status=%s,charged_credits=%s,result=%s,error=%s,updated_at=now()\n           "
+            "              where id=%s returning *"
+        ),
         (
             "completed" if success else "failed",
             charge,
@@ -205,12 +219,18 @@ def apply_adjustment(db, uid, payment_id):
     acct = account(db, uid, True)
     if acct["entitlement_source"] == item["source_id"] and target == item["credits"]:
         prior = db.execute(
-            """select * from autoclip_private.grants where user_id=%s and entitlement_end>now() and reversed<credits
-                            order by entitlement_end desc limit 1""",
+            (
+                "select * from autoclip_private.grants where user_id=%s and "
+                "entitlement_end>now() and reversed<credits\n                            "
+                "order by entitlement_end desc limit 1"
+            ),
             (uid,),
         ).fetchone()
         db.execute(
-            "update public.autoclip_accounts set tier=%s,paid_until=%s,entitlement_source=%s where user_id=%s",
+            (
+                "update public.autoclip_accounts set "
+                "tier=%s,paid_until=%s,entitlement_source=%s where user_id=%s"
+            ),
             (
                 prior["product"] if prior else "free",
                 prior["entitlement_end"] if prior else None,
@@ -222,7 +242,10 @@ def apply_adjustment(db, uid, payment_id):
         not acct["paid_until"] or item["entitlement_end"] > acct["paid_until"]
     ):
         db.execute(
-            "update public.autoclip_accounts set tier=%s,paid_until=%s,entitlement_source=%s where user_id=%s",
+            (
+                "update public.autoclip_accounts set "
+                "tier=%s,paid_until=%s,entitlement_source=%s where user_id=%s"
+            ),
             (item["product"], item["entitlement_end"], item["source_id"], uid),
         )
 
@@ -230,15 +253,21 @@ def apply_adjustment(db, uid, payment_id):
 def grant(db, uid, source, units, product, end=None, *, payment_id=None, amount_paid=0):
     row = account(db, uid, True)
     added = db.execute(
-        """insert into autoclip_private.grants(source_id,user_id,credits,product,entitlement_end,payment_id,amount_paid)
-                        values(%s,%s,%s,%s,%s,%s,%s) on conflict do nothing returning source_id""",
+        (
+            "insert into autoclip_private.grants(source_id,user_id,credits,product,entitl"
+            "ement_end,payment_id,amount_paid)\n                        "
+            "values(%s,%s,%s,%s,%s,%s,%s) on conflict do nothing returning source_id"
+        ),
         (source, uid, units, product, end, payment_id, amount_paid),
     ).fetchone()
     if not added:
         return False
     if end and (not row["paid_until"] or end > row["paid_until"]):
         db.execute(
-            "update public.autoclip_accounts set tier=%s,paid_until=%s,entitlement_source=%s where user_id=%s",
+            (
+                "update public.autoclip_accounts set "
+                "tier=%s,paid_until=%s,entitlement_source=%s where user_id=%s"
+            ),
             (product, end, source, uid),
         )
     balance_change(db, uid, units)
@@ -261,8 +290,11 @@ def storage_capacity(db, uid, tier, new_bytes):
         (uid,),
     ).fetchone()["n"]
     active = db.execute(
-        """select count(*) as n from public.autoclip_jobs where user_id=%s
-                         and status in ('queued','submitting','running','review') and capability not like '%%-copy'""",
+        (
+            "select count(*) as n from public.autoclip_jobs where user_id=%s\n            "
+            "             and status in ('queued','submitting','running','review') and "
+            "capability not like '%%-copy'"
+        ),
         (uid,),
     ).fetchone()["n"]
     gib = 2**30

@@ -1,4 +1,5 @@
 """Artwork endpoints accept export IDs, never arbitrary filesystem paths or server URLs."""
+
 from __future__ import annotations
 
 import hashlib
@@ -28,7 +29,14 @@ def _export(export_id: str):
 def require_current_watermark(export) -> None:
     clip = store.get_clip(export.clip_id)
     if clip is None or clip.watermark != export.watermark:
-        raise HTTPException(409, "This export has a different watermark. Render the clip again and select the new export.")
+        raise HTTPException(
+            409,
+            (
+                "This export has a different watermark. Render the clip again and "
+                "select the new "
+                "export."
+            ),
+        )
 
 
 def _art_path(record, *, preview: bool = False) -> Path:
@@ -60,7 +68,10 @@ def get_local_models():
     try:
         return {"models": local_cover.models()}
     except (httpx.HTTPError, KeyError, ValueError) as exc:
-        raise HTTPException(503, "Start ComfyUI on this computer at 127.0.0.1:8188 with an SD 1.5 or SDXL checkpoint.") from exc
+        raise HTTPException(
+            503,
+            "Start ComfyUI on this computer at 127.0.0.1:8188 with an SD 1.5 or SDXL checkpoint.",
+        ) from exc
 
 
 @router.post("/exports/{export_id}/cover-frames")
@@ -95,8 +106,9 @@ def download_cover(export_id: str):
     cover = selected_cover_path(export_id)
     if not cover:
         raise HTTPException(404, "Generate and save a cover for this export first.")
-    return FileResponse(cover, media_type="image/jpeg", filename=cover.name,
-                        headers={"Cache-Control": "no-store"})
+    return FileResponse(
+        cover, media_type="image/jpeg", filename=cover.name, headers={"Cache-Control": "no-store"}
+    )
 
 
 @router.post("/exports/{export_id}/cover-preview")

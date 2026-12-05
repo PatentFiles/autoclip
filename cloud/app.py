@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field, SecretStr
 
 from . import billing, gateway, store
 from .core import CAPS, PRODUCTS, SECRET_ENV, Order, envelope, live_tier, quote, rate_configured
+from .production import build_router
 
 app = FastAPI(title="AutoClip Cloud", version="1.0")
 if os.getenv("WEB_ORIGIN"):
@@ -125,8 +126,11 @@ def save_key(provider: str, data: Key, uid: UUID = Depends(user)):
         store.require_plan(store.account(db, uid, True))
         blob = envelope(uid, provider, raw=secret)
         db.execute(
-            """insert into autoclip_private.credentials(user_id,provider,ciphertext) values(%s,%s,%s)
-                      on conflict(user_id,provider) do update set ciphertext=excluded.ciphertext""",
+            (
+                "insert into autoclip_private.credentials(user_id,provider,ciphertext) "
+                "values(%s,%s,%s)\n                      on conflict(user_id,provider) do "
+                "update set ciphertext=excluded.ciphertext"
+            ),
             (uid, provider, blob),
         )
     return {"provider": provider, "saved": True}
@@ -202,7 +206,10 @@ def upload(data: Upload, uid: UUID = Depends(user)):
         store.storage_capacity(db, uid, tier, 2**30)
         _, token = gateway.signed(path, upload=True)
         db.execute(
-            """insert into autoclip_private.upload_tickets values(%s,%s,now()+interval '2 hours 5 minutes')""",
+            (
+                "insert into autoclip_private.upload_tickets values(%s,%s,now()+interval "
+                "'2 hours 5 minutes')"
+            ),
             (path, uid),
         )
     return {"bucket": "autoclip-media", "path": path, "token": token}
@@ -236,7 +243,10 @@ def jobs(uid: UUID = Depends(user)):
         return [
             store.public_job(r)
             for r in db.execute(
-                "select * from public.autoclip_jobs where user_id=%s order by created_at desc limit 100",
+                (
+                    "select * from public.autoclip_jobs where user_id=%s order by "
+                    "created_at desc limit 100"
+                ),
                 (uid,),
             )
         ]
@@ -252,7 +262,5 @@ def job(jid: UUID, uid: UUID = Depends(user)):
         raise HTTPException(404, "Job not found.")
     return store.public_job(row)
 
-
-from .production import build_router
 
 app.include_router(build_router(user))

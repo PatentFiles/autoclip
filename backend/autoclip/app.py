@@ -72,6 +72,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     finally:
         from .api import music_videos, restyle
         from .pipeline import cinema_models
+
         music_videos.stop_workers()
         restyle.stop_workers()
         cinema_models.stop_downloads()
@@ -101,7 +102,19 @@ def create_app() -> FastAPI:
         # Local credentials and publishing actions belong to this computer. Reject an
         # unrelated browser origin even if it sends a simple form or rewrites DNS.
         path = request.url.path
-        sensitive = path.startswith(("/api/cinema", "/api/restyle", "/api/channels/", "/api/settings", "/api/providers", "/api/google/", "/api/social/", "/api/studio/", "/api/publishing-draft"))
+        sensitive = path.startswith(
+            (
+                "/api/cinema",
+                "/api/restyle",
+                "/api/channels/",
+                "/api/settings",
+                "/api/providers",
+                "/api/google/",
+                "/api/social/",
+                "/api/studio/",
+                "/api/publishing-draft",
+            )
+        )
         if path.startswith("/api/clips/") and path.endswith("/metadata"):
             sensitive = True  # A user-selected provider may receive transcript text.
         if sensitive:
@@ -111,13 +124,20 @@ def create_app() -> FastAPI:
             origin = request.headers.get("origin")
             in_process_test = host == "testserver" and peer == "testclient"
             if not in_process_test and (host not in loopbacks or peer not in loopbacks):
-                return JSONResponse({"detail":"Account and publishing settings are local to the desktop."},403)
-            if origin and origin != str(request.base_url).rstrip("/"):
-                # Vite's existing dev proxy runs on a second loopback port.
-                if origin not in {"http://localhost:5173", "http://127.0.0.1:5173"}:
-                    return JSONResponse({"detail":"Open AutoClip on this computer to access the account."},403)
+                return JSONResponse(
+                    {"detail": "Account and publishing settings are local to the desktop."}, 403
+                )
+            # Vite's existing dev proxy runs on a second loopback port.
+            if (
+                origin
+                and origin != str(request.base_url).rstrip("/")
+                and origin not in {"http://localhost:5173", "http://127.0.0.1:5173"}
+            ):
+                return JSONResponse(
+                    {"detail": "Open AutoClip on this computer to access the account."}, 403
+                )
             if request.headers.get("sec-fetch-site") == "cross-site":
-                return JSONResponse({"detail":"Open the local AutoClip window."},403)
+                return JSONResponse({"detail": "Open the local AutoClip window."}, 403)
         return await call_next(request)
 
     app.include_router(api_router)
@@ -133,9 +153,12 @@ def create_app() -> FastAPI:
             "queued": status.queued,
         }
 
-    @app.get("/api/studio/creative-guide",include_in_schema=False)
+    @app.get("/api/studio/creative-guide", include_in_schema=False)
     def creative_guide():
-        return FileResponse(Path(__file__).parent / "assets" / "creative-studio.md",media_type="text/plain")
+        return FileResponse(
+            Path(__file__).parent / "assets" / "creative-studio.md", media_type="text/plain"
+        )
+
     _mount_frontend(app)
     return app
 
@@ -183,7 +206,11 @@ def _mount_frontend(app: FastAPI) -> None:
             return JSONResponse(status_code=404, content={"detail": "Not found."})
 
         candidate = directory / full_path
-        if full_path and candidate.resolve().is_relative_to(directory.resolve()) and candidate.is_file():
+        if (
+            full_path
+            and candidate.resolve().is_relative_to(directory.resolve())
+            and candidate.is_file()
+        ):
             return FileResponse(candidate)
 
         return FileResponse(directory / "index.html")

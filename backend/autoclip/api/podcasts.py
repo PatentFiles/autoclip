@@ -1,4 +1,5 @@
 """Profile-scoped podcast recordings, durable edits and local exports."""
+
 from __future__ import annotations
 
 import json
@@ -49,8 +50,8 @@ class Edit(NewEpisode):
     angle_seconds: float = Field(default=16, ge=2, le=180, allow_inf_nan=False)
     remove_silence: bool = True
     threshold_db: float = Field(default=-40, ge=-80, le=-10, allow_inf_nan=False)
-    min_silence: float = Field(default=.85, ge=.1, le=30, allow_inf_nan=False)
-    padding: float = Field(default=.14, ge=0, le=3, allow_inf_nan=False)
+    min_silence: float = Field(default=0.85, ge=0.1, le=30, allow_inf_nan=False)
+    padding: float = Field(default=0.14, ge=0, le=3, allow_inf_nan=False)
 
 
 def _base(pid):
@@ -76,21 +77,30 @@ def _save(folder, state):
 def _state(folder):
     state = json.loads((folder / "state.json").read_text(encoding="utf-8"))
     if state["status"] in {"queued", "running"} and state.get("worker") != _instance:
-        state.update(status="failed", error="The app closed during rendering. Your recordings are saved. Run the edit again.")
+        state.update(
+            status="failed",
+            error="The app closed during rendering. Your recordings are saved. Run the edit again.",
+        )
         _save(folder, state)
     return state
 
 
 def _editable(state):
     if state["status"] in {"queued", "running", "done"}:
-        raise HTTPException(409, "This episode is rendering or already finished. Create another episode for a new edit.")
+        raise HTTPException(
+            409,
+            "This episode is rendering or already finished. Create another episode for a new edit.",
+        )
 
 
 @router.get("")
 def episodes(profile_id: str):
     with _guard:
-        return sorted([_state(f.parent) for f in _base(profile_id).glob("*/state.json")],
-                      key=lambda row: row["created"], reverse=True)
+        return sorted(
+            [_state(f.parent) for f in _base(profile_id).glob("*/state.json")],
+            key=lambda row: row["created"],
+            reverse=True,
+        )
 
 
 @router.post("", status_code=201)
@@ -100,8 +110,18 @@ def create(profile_id: str, body: NewEpisode):
         raise HTTPException(422, "Enter an episode name.")
     folder = _base(profile_id) / new_id()
     folder.mkdir(parents=True)
-    state = {"id": folder.name, "title": title, "created": utcnow(), "status": "draft",
-             "phase": "", "progress": 0, "error": "", "tracks": [], "settings": None, "result": None}
+    state = {
+        "id": folder.name,
+        "title": title,
+        "created": utcnow(),
+        "status": "draft",
+        "phase": "",
+        "progress": 0,
+        "error": "",
+        "tracks": [],
+        "settings": None,
+        "result": None,
+    }
     _save(folder, state)
     return state
 
@@ -119,8 +139,25 @@ def upload(profile_id: str, episode_id: str, file: UploadFile = File(...)):
         _editable(_state(folder))
     name = Path((file.filename or "recording").replace("\\", "/")).name
     ext = Path(name).suffix.lower()
-    allowed = {".mp4", ".m4v", ".mkv", ".mov", ".webm", ".avi", ".mts", ".m2ts",
-               ".wav", ".mp3", ".m4a", ".aac", ".flac", ".aif", ".aiff", ".ogg", ".opus"}
+    allowed = {
+        ".mp4",
+        ".m4v",
+        ".mkv",
+        ".mov",
+        ".webm",
+        ".avi",
+        ".mts",
+        ".m2ts",
+        ".wav",
+        ".mp3",
+        ".m4a",
+        ".aac",
+        ".flac",
+        ".aif",
+        ".aiff",
+        ".ogg",
+        ".opus",
+    }
     if ext not in allowed:
         raise HTTPException(415, "Choose a supported audio or video file.")
     tid = new_id()
@@ -142,7 +179,9 @@ def upload(profile_id: str, episode_id: str, file: UploadFile = File(...)):
             saved = True
             return state
     except (ValueError, KeyError, subprocess.SubprocessError) as exc:
-        raise HTTPException(422, "The recording could not be opened or has no usable audio or video.") from exc
+        raise HTTPException(
+            422, "The recording could not be opened or has no usable audio or video."
+        ) from exc
     finally:
         if not saved:
             path.unlink(missing_ok=True)
@@ -176,13 +215,14 @@ def _job(folder, tracks, settings):
             state = _state(folder)
             state.update(status="running", phase=phase, progress=fraction)
             _save(folder, state)
+
     try:
-        progress("Reading recordings", .01)
+        progress("Reading recordings", 0.01)
         result = podcast.render(tracks, settings, folder, progress)
         if settings.get("production"):
-            progress("Mixing music and channel idents", .96)
+            progress("Mixing music and channel idents", 0.96)
             podcast_brand.finish_episode(folder.parent.name, folder, result, settings["production"])
-        progress("Adding episode to your sources", .98)
+        progress("Adding episode to your sources", 0.98)
         master = folder / ("episode.mp4" if result["kind"] == "video" else "episode.m4a")
         source = ingest.ingest_file(master, move=True, title=settings["title"])
         # The clipping source is the dialogue edit on its own timeline, before the show intro.
@@ -190,7 +230,9 @@ def _job(folder, tracks, settings):
         store.create_source(source)
         with _guard:
             state = _state(folder)
-            state.update(status="done", progress=1, phase="Ready", result={**result, "source_id": source.id})
+            state.update(
+                status="done", progress=1, phase="Ready", result={**result, "source_id": source.id}
+            )
             _save(folder, state)
     except Exception as exc:
         log.exception("Podcast assembly failed")
@@ -214,13 +256,18 @@ def assemble(profile_id: str, episode_id: str, body: Edit):
             raise HTTPException(422, "Recording list changed. Reopen the episode.")
         selected = [t for t in body.tracks if t.role != "off"]
         if not selected or (any(t.role == "shared" for t in selected) and len(selected) != 1):
-            raise HTTPException(422, "Choose one shared mix or assign individual microphones to cameras.")
+            raise HTTPException(
+                422, "Choose one shared mix or assign individual microphones to cameras."
+            )
         valid_roles = {"off", "shared", *cameras} if cameras else {"off", "shared", "voice"}
         tracks = []
         for t in body.tracks:
             item = inputs[t.id]
-            if (t.role not in valid_roles or (t.role != "off" and not item["audio_count"])
-                    or t.stream >= max(1, item["audio_count"])):
+            if (
+                t.role not in valid_roles
+                or (t.role != "off" and not item["audio_count"])
+                or t.stream >= max(1, item["audio_count"])
+            ):
                 raise HTTPException(422, "Invalid microphone or camera assignment.")
             tracks.append({**item, **t.model_dump(), "path": str(folder / item["file"])})
         settings = body.model_dump()
@@ -229,8 +276,15 @@ def assemble(profile_id: str, episode_id: str, body: Edit):
         settings["title"] = body.title.strip()
         if not settings["title"]:
             raise HTTPException(422, "Enter an episode name.")
-        state.update(title=settings["title"], status="queued", phase="Waiting to render",
-                     progress=0, error="", settings=settings, worker=_instance)
+        state.update(
+            title=settings["title"],
+            status="queued",
+            phase="Waiting to render",
+            progress=0,
+            error="",
+            settings=settings,
+            worker=_instance,
+        )
         _save(folder, state)
         _pool.submit(_job, folder, tracks, settings)
         return state
@@ -257,7 +311,7 @@ def result_file(profile_id: str, episode_id: str, kind: str, download: bool = Fa
         raise HTTPException(404, "File not found.")
     if not path or not path.is_file():
         raise HTTPException(404, "The local export is missing.")
-    title = re.sub(r'[^\w .-]', '_', state["title"]).strip(" .") or "Episode"
+    title = re.sub(r"[^\w .-]", "_", state["title"]).strip(" .") or "Episode"
     return FileResponse(path, media_type=mime, filename=title + path.suffix if download else None)
 
 

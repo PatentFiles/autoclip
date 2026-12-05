@@ -55,9 +55,14 @@ def desktop_config(file):
     desktop = raw.get("installed") if isinstance(raw, dict) else None
     client_id = desktop.get("client_id") if isinstance(desktop, dict) else None
     secret = desktop.get("client_secret") if isinstance(desktop, dict) else None
-    if not (isinstance(client_id, str) and len(client_id) <= 256
-            and re.fullmatch(r"[A-Za-z0-9_-]+\.apps\.googleusercontent\.com", client_id)
-            and isinstance(secret, str) and 0 < len(secret) <= 256 and secret.strip() == secret):
+    if not (
+        isinstance(client_id, str)
+        and len(client_id) <= 256
+        and re.fullmatch(r"[A-Za-z0-9_-]+\.apps\.googleusercontent\.com", client_id)
+        and isinstance(secret, str)
+        and 0 < len(secret) <= 256
+        and secret.strip() == secret
+    ):
         raise ValueError(
             "Supply an OAuth Desktop app client JSON, not user tokens or service account keys."
         )
@@ -137,7 +142,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--google-desktop-client", type=Path)
-    parser.add_argument("--dropbox-app-key", help="Public Dropbox app key for the desktop OAuth flow")
+    parser.add_argument(
+        "--dropbox-app-key", help="Public Dropbox app key for the desktop OAuth flow"
+    )
     parser.add_argument("--x-client-id", help="Public X Native App client ID for desktop OAuth")
     args = parser.parse_args()
     if os.name != "nt":

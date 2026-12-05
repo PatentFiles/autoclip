@@ -123,7 +123,9 @@ async def providers_status() -> list[ProviderStatusOut]:
             provider = build_provider(name, settings)
             status: ProviderStatus = await asyncio.wait_for(provider.health_check(), timeout=12)
         except TimeoutError:
-            status = ProviderStatus(name=name, available=False, detail="Connection check timed out. Try again.")
+            status = ProviderStatus(
+                name=name, available=False, detail="Connection check timed out. Try again."
+            )
         except Exception as exc:
             status = ProviderStatus(name=name, available=False, detail=str(exc)[:200])
 

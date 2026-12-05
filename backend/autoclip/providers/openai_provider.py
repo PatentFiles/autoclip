@@ -107,7 +107,10 @@ class OpenAIProvider(LLMProvider):
                 names = sorted(m.id for m in models.data)
                 # Third-party compatible servers sometimes expose only a subset of
                 # accepted aliases through /models. Verify exact IDs on native OpenAI.
-                if self.model not in names and (self.base_url or "").rstrip("/") in ("", "https://api.openai.com/v1"):
+                if self.model not in names and (self.base_url or "").rstrip("/") in (
+                    "",
+                    "https://api.openai.com/v1",
+                ):
                     await client.models.retrieve(self.model)
                 names = names[:50]
         except Exception as exc:

@@ -1,4 +1,5 @@
 """Local, frame-derived artwork and watermark assets. User text never enters a filtergraph."""
+
 from __future__ import annotations
 
 import math
@@ -25,8 +26,15 @@ def watermark_png(path: Path, text: str, width: int, height: int) -> None:
         if draw.textlength(text, font=font) <= width - 2 * margin or size <= 8:
             break
         size -= 1
-    draw.text((margin, margin), text, font=font, fill=(255, 255, 255, 215),
-              stroke_width=max(1, size // 20), stroke_fill=(0, 0, 0, 172), anchor="lt")
+    draw.text(
+        (margin, margin),
+        text,
+        font=font,
+        fill=(255, 255, 255, 215),
+        stroke_width=max(1, size // 20),
+        stroke_fill=(0, 0, 0, 172),
+        anchor="lt",
+    )
     surface.save(path, format="PNG")
 
 
@@ -39,7 +47,9 @@ def ranked_frames(path: Path) -> list[dict]:
         if count < 1 or not math.isfinite(fps) or fps <= 0:
             raise ValueError("The exported video has no readable frames.")
         frames = []
-        detector = cv2.CascadeClassifier(str(Path(cv2.data.haarcascades) / "haarcascade_frontalface_default.xml"))
+        detector = cv2.CascadeClassifier(
+            str(Path(cv2.data.haarcascades) / "haarcascade_frontalface_default.xml")
+        )
         for index in np.unique(np.linspace(0, count - 1, min(count, 24)).astype(int)):
             video.set(cv2.CAP_PROP_POS_FRAMES, int(index))
             ok, frame = video.read()
@@ -47,8 +57,11 @@ def ranked_frames(path: Path) -> list[dict]:
                 continue
             w, h = frame.shape[1], frame.shape[0]
             scale = min(1, 320 / max(w, h))
-            preview = cv2.resize(frame, (max(1, round(w * scale)), max(1, round(h * scale))),
-                                 interpolation=cv2.INTER_AREA)
+            preview = cv2.resize(
+                frame,
+                (max(1, round(w * scale)), max(1, round(h * scale))),
+                interpolation=cv2.INTER_AREA,
+            )
             gray = cv2.cvtColor(preview, cv2.COLOR_BGR2GRAY)
             signature = cv2.resize(gray, (12, 12)).astype(float)
             detail = min(1, math.log1p(cv2.Laplacian(gray, cv2.CV_64F).var()) / 7)
@@ -59,8 +72,10 @@ def ranked_frames(path: Path) -> list[dict]:
             frames.append((score, int(index), signature))
         selected = []
         for _, index, signature in sorted(frames, key=lambda item: item[0], reverse=True):
-            if any(abs(index - other) < max(1, count / 18) or
-                   np.mean(abs(signature - old)) < 7 for other, old in selected):
+            if any(
+                abs(index - other) < max(1, count / 18) or np.mean(abs(signature - old)) < 7
+                for other, old in selected
+            ):
                 continue
             selected.append((index, signature))
             if len(selected) == 4:
@@ -105,7 +120,10 @@ def title_card(frame: Image.Image, headline: str) -> Image.Image:
             else:
                 lines[-1] = candidate
         line_height = math.ceil(size * 1.25)
-        if max(draw.textlength(line, font=font) for line in lines) <= w - 2 * pad and len(lines)*line_height < h * 0.45:
+        if (
+            max(draw.textlength(line, font=font) for line in lines) <= w - 2 * pad
+            and len(lines) * line_height < h * 0.45
+        ):
             break
     top = h - pad - len(lines) * line_height
     gradient_start = max(0, top - 2 * pad)
@@ -113,8 +131,15 @@ def title_card(frame: Image.Image, headline: str) -> Image.Image:
         alpha = int(200 * (y - gradient_start) / max(1, h - gradient_start))
         draw.line((0, y, w, y), fill=(0, 0, 0, alpha))
     for idx, line in enumerate(lines):
-        draw.text((pad, top + idx * line_height), line, font=font, fill="white", anchor="lt",
-                  stroke_width=max(1, size // 32), stroke_fill=(0, 0, 0, 190))
+        draw.text(
+            (pad, top + idx * line_height),
+            line,
+            font=font,
+            fill="white",
+            anchor="lt",
+            stroke_width=max(1, size // 32),
+            stroke_fill=(0, 0, 0, 190),
+        )
     return image
 
 

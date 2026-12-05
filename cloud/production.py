@@ -1,4 +1,5 @@
 """Tenant-owned production media, operator music catalog and immutable mix selection."""
+
 from __future__ import annotations
 
 import hashlib
@@ -42,12 +43,17 @@ class Preset(BaseModel):
 
 
 def administrator(uid):
-    return str(uid) in {v.strip().lower() for v in os.getenv("AUTOCLIP_CATALOG_ADMIN_IDS", "").split(",")}
+    return str(uid) in {
+        v.strip().lower() for v in os.getenv("AUTOCLIP_CATALOG_ADMIN_IDS", "").split(",")
+    }
 
 
 def row_for(db, uid, aid):
-    r = db.execute("""select id,kind,name,path,size_bytes,shared from autoclip_private.production_assets
-        where id=%s and (user_id=%s or (shared and kind='music'))""", (aid, uid)).fetchone()
+    r = db.execute(
+        """select id,kind,name,path,size_bytes,shared from autoclip_private.production_assets
+        where id=%s and (user_id=%s or (shared and kind='music'))""",
+        (aid, uid),
+    ).fetchone()
     if not r:
         raise HTTPException(404, "Production media is unavailable.")
     return r
@@ -73,15 +79,17 @@ def resolve(db, uid, mix):
         r = row_for(db, uid, aid)
         if r["kind"] != kind:
             raise HTTPException(422, "Choose media from the matching production category.")
-        result[kind] = {"path":r["path"], "size_bytes":r["size_bytes"]}
+        result[kind] = {"path": r["path"], "size_bytes": r["size_bytes"]}
     return result
 
 
 def snapshot(db, uid, preset_id):
     if preset_id is None:
         return None
-    item = db.execute("select mix from autoclip_private.production_presets where id=%s and user_id=%s",
-                      (preset_id, uid)).fetchone()
+    item = db.execute(
+        "select mix from autoclip_private.production_presets where id=%s and user_id=%s",
+        (preset_id, uid),
+    ).fetchone()
     if not item:
         raise HTTPException(404, "That production preset is unavailable.")
     return resolve(db, uid, Mix.model_validate(item["mix"]))
@@ -91,10 +99,14 @@ def worker_manifest(item, signer):
     """The worker receives read-only, time-limited URLs for this job's exact assets."""
     if not item:
         return None
-    return {"gain_db":item["gain_db"], **{
-        k: {"url": signer(item[k]["path"], ttl=7200)[0], "size_bytes":item[k]["size_bytes"]}
-        for k in KINDS if k in item
-    }}
+    return {
+        "gain_db": item["gain_db"],
+        **{
+            k: {"url": signer(item[k]["path"], ttl=7200)[0], "size_bytes": item[k]["size_bytes"]}
+            for k in KINDS
+            if k in item
+        },
+    }
 
 
 def build_router(user_dependency):
@@ -106,54 +118,92 @@ def build_router(user_dependency):
         with store.connection() as db:
             row = store.account(db, uid)
             store.require_plan(row)
-            rows = db.execute("""select id,kind,name,shared from autoclip_private.production_assets
-                where user_id=%s or (shared and kind='music') order by lower(name),id""",(uid,)).fetchall()
-            default = db.execute("""select id,mix from autoclip_private.production_presets
-                where user_id=%s and is_default""",(uid,)).fetchone()
-        return {"assets":rows, "default":default, "can_share":administrator(uid)}
+            rows = db.execute(
+                """select id,kind,name,shared from autoclip_private.production_assets
+                where user_id=%s or (shared and kind='music') order by lower(name),id""",
+                (uid,),
+            ).fetchall()
+            default = db.execute(
+                """select id,mix from autoclip_private.production_presets
+                where user_id=%s and is_default""",
+                (uid,),
+            ).fetchone()
+        return {"assets": rows, "default": default, "can_share": administrator(uid)}
 
     @router.post("/assets", status_code=201)
     def register(data: Media, uid: UUID = uid_dep):
         if not data.name.strip() or not safe_upload_path(data.path, uid):
-            raise HTTPException(422,"Choose a media file you uploaded on this account.")
+            raise HTTPException(422, "Choose a media file you uploaded on this account.")
         if data.shared and (data.kind != "music" or not administrator(uid)):
-            raise HTTPException(403,"Only catalog administrators can share backing tracks.")
+            raise HTTPException(403, "Only catalog administrators can share backing tracks.")
         with store.connection() as db:
             store.require_plan(store.account(db, uid, True))
-            obj = db.execute("""select metadata from storage.objects where bucket_id='autoclip-media'
-                                and name=%s""",(data.path,)).fetchone()
-            size = (obj or {}).get("metadata",{}).get("size")
+            obj = db.execute(
+                """select metadata from storage.objects where bucket_id='autoclip-media'
+                                and name=%s""",
+                (data.path,),
+            ).fetchone()
+            size = (obj or {}).get("metadata", {}).get("size")
             if not str(size).isdigit() or not 0 < int(size) <= LIMITS[data.kind]:
-                raise HTTPException(422,"Upload a backing track up to 256 MiB or an intro or outro up to 128 MiB.")
-            existing = db.execute("""select id,kind,name,shared from autoclip_private.production_assets
-                where path=%s and user_id=%s""",(data.path,uid)).fetchone()
+                raise HTTPException(
+                    422, "Upload a backing track up to 256 MiB or an intro or outro up to 128 MiB."
+                )
+            existing = db.execute(
+                """select id,kind,name,shared from autoclip_private.production_assets
+                where path=%s and user_id=%s""",
+                (data.path, uid),
+            ).fetchone()
             if existing:
-                if (existing["kind"],existing["name"],existing["shared"]) != (data.kind,data.name.strip(),data.shared):
-                    raise HTTPException(409,"This file is already registered with different settings.")
+                if (existing["kind"], existing["name"], existing["shared"]) != (
+                    data.kind,
+                    data.name.strip(),
+                    data.shared,
+                ):
+                    raise HTTPException(
+                        409, "This file is already registered with different settings."
+                    )
                 return existing
-            return db.execute("""insert into autoclip_private.production_assets(user_id,kind,name,path,size_bytes,shared)
-                values(%s,%s,%s,%s,%s,%s) returning id,kind,name,shared""",
-                (uid,data.kind,data.name.strip(),data.path,int(size),data.shared)).fetchone()
+            return db.execute(
+                (
+                    "insert into autoclip_private.production_assets(user_id,kind,name,pat"
+                    "h,size_bytes,shared)\n                values(%s,%s,%s,%s,%s,%s) "
+                    "returning id,kind,name,shared"
+                ),
+                (uid, data.kind, data.name.strip(), data.path, int(size), data.shared),
+            ).fetchone()
 
     @router.get("/assets/{asset_id}/preview")
     def preview(asset_id: UUID, uid: UUID = uid_dep):
         with store.connection() as db:
-            store.require_plan(store.account(db,uid))
-            asset = row_for(db,uid,asset_id)
-        return {"url":gateway.signed(asset["path"],ttl=600)[0]}
+            store.require_plan(store.account(db, uid))
+            asset = row_for(db, uid, asset_id)
+        return {"url": gateway.signed(asset["path"], ttl=600)[0]}
 
     @router.post("/presets")
     def preset(data: Preset, uid: UUID = uid_dep):
         mix = data.mix.model_dump(mode="json")
-        signature = hashlib.sha256(json.dumps(mix,sort_keys=True).encode()).hexdigest()
+        signature = hashlib.sha256(json.dumps(mix, sort_keys=True).encode()).hexdigest()
         with store.connection() as db:
-            store.require_plan(store.account(db,uid,True))
-            resolve(db,uid,data.mix)
+            store.require_plan(store.account(db, uid, True))
+            resolve(db, uid, data.mix)
             if data.make_default:
-                db.execute("update autoclip_private.production_presets set is_default=false where user_id=%s and is_default",(uid,))
-            item=db.execute("""insert into autoclip_private.production_presets(user_id,signature,mix,is_default) values(%s,%s,%s,%s)
-                on conflict(user_id,signature) do update set is_default=autoclip_private.production_presets.is_default or excluded.is_default
-                returning id,mix,is_default""",(uid,signature,Jsonb(mix),data.make_default)).fetchone()
+                db.execute(
+                    (
+                        "update autoclip_private.production_presets set is_default=false "
+                        "where user_id=%s and is_default"
+                    ),
+                    (uid,),
+                )
+            item = db.execute(
+                (
+                    "insert into autoclip_private.production_presets(user_id,signature,mi"
+                    "x,is_default) values(%s,%s,%s,%s)\n                on "
+                    "conflict(user_id,signature) do update set "
+                    "is_default=autoclip_private.production_presets.is_default or "
+                    "excluded.is_default\n                returning id,mix,is_default"
+                ),
+                (uid, signature, Jsonb(mix), data.make_default),
+            ).fetchone()
         return item
 
     return router

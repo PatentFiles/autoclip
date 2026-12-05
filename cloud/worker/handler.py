@@ -222,16 +222,16 @@ def process(job, folder):
         track = dict(
             info, id="master", name="Podcast", path=str(source), offset=0.0, stream=0, role="shared"
         )
-        settings = dict(
-            title="Podcast",
-            main="master",
-            remove_silence=True,
-            min_silence=0.85,
-            threshold_db=-40,
-            padding=0.14,
-            rotate_shared=False,
-            sponsor_ranges=ranges,
-        )
+        settings = {
+            "title": "Podcast",
+            "main": "master",
+            "remove_silence": True,
+            "min_silence": 0.85,
+            "threshold_db": -40,
+            "padding": 0.14,
+            "rotate_shared": False,
+            "sponsor_ranges": ranges,
+        }
         product = podcast.render([track], settings, folder, lambda *_: None)
         episode = folder / ("episode.mp4" if product["kind"] == "video" else "episode.m4a")
         if episode.suffix == ".m4a":
@@ -267,6 +267,7 @@ def process(job, folder):
 
 def render_clip(source, destination, job, ranges):
     import asyncio
+
     from autoclip import config, db, paths
     from autoclip.db import store
     from autoclip.db.models import Job, new_id

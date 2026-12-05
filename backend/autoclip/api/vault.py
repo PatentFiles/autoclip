@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
+
 from .. import paths
 from ..db import connection
 
@@ -109,7 +110,9 @@ def evidence(a, b):
         return "Same source and time range"
     if abs(a["duration"] - b["duration"]) > max(0.45, min(a["duration"], b["duration"]) * 0.025):
         return None
-    samples = [(int(x, 16), int(y, 16)) for x, y in zip(a["frames"], b["frames"]) if x and y]
+    samples = [
+        (int(x, 16), int(y, 16)) for x, y in zip(a["frames"], b["frames"], strict=False) if x and y
+    ]
     near = [(x, y) for x, y in samples if (x ^ y).bit_count() <= 9]
     # A shared bumper or static slate alone is insufficient for a visual match.
     if len(near) >= 5 and any((x ^ near[0][0]).bit_count() >= 8 for x, _ in near):
@@ -201,7 +204,11 @@ def scan(key):
                 if row[0] not in pairs:
                     db.execute("DELETE FROM vault_pairs WHERE key=?", (row[0],))
             db.executemany(
-                "INSERT INTO vault_pairs(key,a,b,evidence) VALUES(?,?,?,?) ON CONFLICT(key) DO UPDATE SET evidence=excluded.evidence",
+                (
+                    "INSERT INTO vault_pairs(key,a,b,evidence) VALUES(?,?,?,?) ON "
+                    "CONFLICT(key) DO UPDATE SET "
+                    "evidence=excluded.evidence"
+                ),
                 pairs.values(),
             )
             db.execute(
@@ -223,7 +230,7 @@ def start_scan():
     with _lock:
         if _states.get(key, {}).get("running"):
             return False
-        _states[key] = dict(running=True, processed=0, total=0, error="")
+        _states[key] = {"running": True, "processed": 0, "total": 0, "error": ""}
     threading.Thread(target=scan, args=(key,), daemon=True, name="vault-scan").start()
     return True
 
@@ -329,5 +336,8 @@ def check_monitor_destination(db, delivery):
     if pair:
         raise HTTPException(
             409,
-            f"Duplicate review: {pair[0]}. This account already has the other clip. Review the pair in Clip library.",
+            (
+                f"Duplicate review: {pair[0]}. This account already has the other clip. "
+                "Review the pair in Clip library."
+            ),
         )

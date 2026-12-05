@@ -6,12 +6,12 @@ import hashlib
 import json
 import math
 import os
-from pathlib import Path
 import re
 import secrets
 import tempfile
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from typing import Literal
 from uuid import uuid4
 
@@ -257,7 +257,7 @@ def patch(pid: str, key: str, body: Edits):
         updates = {s.id: s.prompt.strip() for s in body.shots}
         if (
             len(updates) != len(body.shots)
-            or not set(updates) <= set(s["id"] for s in item["shots"])
+            or not set(updates) <= {s["id"] for s in item["shots"]}
             or any(not p for p in updates.values())
         ):
             raise HTTPException(
@@ -282,14 +282,14 @@ def patch(pid: str, key: str, body: Edits):
 
 def generate(output, item, shot, progress, cancelled, receipt):
     width, height = music_edit.dimensions(item["engine"], item["aspect"])
-    args = dict(
-        prompt=shot["prompt"],
-        duration=shot["frames"] / 24,
-        width=width,
-        height=height,
-        progress=progress,
-        cancelled=cancelled,
-    )
+    args = {
+        "prompt": shot["prompt"],
+        "duration": shot["frames"] / 24,
+        "width": width,
+        "height": height,
+        "progress": progress,
+        "cancelled": cancelled,
+    }
     if item["engine"] == CLOUD:
         from ..pipeline import cinema_cloud
 
@@ -323,9 +323,11 @@ def work(d, item, song, event, selected=None):
                 with _lock:
                     write(d, item)
 
-                def progress(fraction):
+                def progress(fraction, completed_frames=complete, shot_frames=shot["frames"]):
                     percent = int(
-                        96 * (complete + max(0, min(float(fraction), 1)) * shot["frames"]) / total
+                        96
+                        * (completed_frames + max(0, min(float(fraction), 1)) * shot_frames)
+                        / total
                     )
                     if percent != item["progress"]:
                         item["progress"] = percent

@@ -19,8 +19,8 @@ from ..pipeline import ffmpeg, sponsorship
 from ..pipeline.reframe.croppath import CropPath, centre_crop
 from ..pipeline.runner import JobWorkspace
 from ..pipeline.transcript import Transcript, Word
-from .posters import router as previews_router
 from .media_art import router as artwork_router
+from .posters import router as previews_router
 from .schemas import (
     CaptionPatchIn,
     CaptionStyleOut,
@@ -61,12 +61,16 @@ def library_clips(q: str = Query(default="", max_length=250), offset: int = Quer
           AND (instr(lower(c.title),lower(?))>0 OR instr(lower(s.title),lower(?))>0)"""
     with connection() as db:
         total = db.execute("SELECT count(*)" + joined, (q, q)).fetchone()[0]
-        rows = db.execute("""SELECT c.id,c.job_id,c.title,s.title AS project,s.has_video,
+        rows = db.execute(
+            """SELECT c.id,c.job_id,c.title,s.title AS project,s.has_video,
             c.end_s-c.start_s AS duration,
             (SELECT e.id FROM exports e WHERE e.clip_id=c.id AND e.base_export_id IS NULL
              ORDER BY e.created_at DESC,e.rowid DESC LIMIT 1) AS export_id"""
-            + joined + " ORDER BY j.created_at DESC,j.id,c.rank,c.id LIMIT 48 OFFSET ?", (q,q,offset))
-        return {"items":[dict(r) for r in rows],"total":total}
+            + joined
+            + " ORDER BY j.created_at DESC,j.id,c.rank,c.id LIMIT 48 OFFSET ?",
+            (q, q, offset),
+        )
+        return {"items": [dict(r) for r in rows], "total": total}
 
 
 @router.get("/clips/{clip_id}", response_model=ClipOut)
@@ -154,10 +158,14 @@ async def patch_clip(clip_id: str, payload: ClipPatchIn) -> ClipOut:
             protected = await asyncio.to_thread(sponsorship.read_ranges, job.source_id)
             full = sponsorship.expanded(start_s, end_s, protected)
             if full != (start_s, end_s):
-                raise HTTPException(422, detail=(
-                    f"This trim cuts a protected sponsor read. Include {full[0]:.3f}–{full[1]:.3f} "
-                    "seconds or move the clip entirely outside the read."
-                ))
+                raise HTTPException(
+                    422,
+                    detail=(
+                        "This trim cuts a protected sponsor read. "
+                        f"Include {full[0]:.3f}–{full[1]:.3f} "
+                        "seconds or move the clip entirely outside the read."
+                    ),
+                )
         transcript = await asyncio.to_thread(_load_transcript, clip.job_id)
         first, last = transcript.indices_in_range(start_s, end_s)
         start_word, end_word = first, last - 1
@@ -241,7 +249,11 @@ async def export_clip(clip_id: str, payload: ExportRequestIn) -> ExportOut:
     destination = (
         paths.exports_dir()
         / clip.job_id
-        / (new_id() + "-" + export_module.output_filename(clip.title or f"clip-{clip.rank}", payload.ratio))
+        / (
+            new_id()
+            + "-"
+            + export_module.output_filename(clip.title or f"clip-{clip.rank}", payload.ratio)
+        )
     )
 
     request = export_module.ExportRequest(
@@ -295,8 +307,14 @@ async def download_export(export_id: str) -> FileResponse:
 
     clip = await asyncio.to_thread(store.get_clip, record.clip_id)
     from .batches import safe_name
-    filename = safe_name(clip.title) + ("-intro" if record.base_export_id else "") + ".mp4" if clip else path.name
+
+    filename = (
+        safe_name(clip.title) + ("-intro" if record.base_export_id else "") + ".mp4"
+        if clip
+        else path.name
+    )
     from .podcast_brand import branded_export
+
     path = await asyncio.to_thread(branded_export, record)
     return FileResponse(path, media_type="video/mp4", filename=filename)
 

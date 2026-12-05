@@ -203,6 +203,8 @@ class Export:
 
     @classmethod
     def from_row(cls, row: sqlite3.Row) -> Export:
+        # sqlite3.Row membership tests values, so inspect its column names explicitly.
+        columns = row.keys()
         return cls(
             id=row["id"],
             clip_id=row["clip_id"],
@@ -211,7 +213,7 @@ class Export:
             style=row["style"],
             size_bytes=row["size_bytes"],
             created_at=row["created_at"],
-            base_export_id=row["base_export_id"] if "base_export_id" in row.keys() else None,
+            base_export_id=row["base_export_id"] if "base_export_id" in columns else None,
             watermark=row["watermark"],
-            intro_name=row["intro_name"] if "intro_name" in row.keys() else None,
+            intro_name=row["intro_name"] if "intro_name" in columns else None,
         )

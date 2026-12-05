@@ -41,12 +41,12 @@ def seed(pid, ids):
         for i, vid in enumerate(ids):
             db.execute(
                 "INSERT OR IGNORE INTO youtube_catalog VALUES(?,?,?,?,?)",
-                (pid, vid, CHANNEL, vid, "2026-12-%02d" % (i + 1)),
+                (pid, vid, CHANNEL, vid, f"2026-12-{i + 1:02d}"),
             )
     mon.remember(
         pid,
         CHANNEL,
-        [{"id": id_, "published": "2026-12-%02d" % (i + 1)} for i, id_ in enumerate(ids)],
+        [{"id": id_, "published": f"2026-12-{i + 1:02d}"} for i, id_ in enumerate(ids)],
     )
 
 

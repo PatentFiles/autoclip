@@ -27,35 +27,37 @@ CHANNEL = re.compile(r"UC[A-Za-z0-9_-]{22}")
 VIDEO = re.compile(r"[A-Za-z0-9_-]{11}")
 API = "https://www.googleapis.com/youtube/v3/"
 PAGE_SIZE = 40
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS youtube_channels (
- profile_id TEXT NOT NULL REFERENCES studio_profiles(id), channel_id TEXT NOT NULL,
- title TEXT NOT NULL, uploads TEXT NOT NULL, PRIMARY KEY(profile_id,channel_id));
-CREATE TABLE IF NOT EXISTS youtube_catalog (
- profile_id TEXT NOT NULL, video_id TEXT NOT NULL, channel_id TEXT NOT NULL,
- title TEXT NOT NULL, published TEXT NOT NULL DEFAULT '',
- PRIMARY KEY(profile_id,video_id));
-CREATE INDEX IF NOT EXISTS youtube_catalog_channel ON youtube_catalog(profile_id,channel_id,published);
-CREATE TABLE IF NOT EXISTS youtube_source_items (
- source_id TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE, position INTEGER NOT NULL,
- profile_id TEXT NOT NULL, channel_id TEXT NOT NULL, video_id TEXT NOT NULL, title TEXT NOT NULL,
- PRIMARY KEY(source_id,position));
-CREATE TABLE IF NOT EXISTS youtube_rules (
- profile_id TEXT PRIMARY KEY REFERENCES studio_profiles(id), config TEXT NOT NULL,
- next_scan REAL NOT NULL DEFAULT 0, detail TEXT NOT NULL DEFAULT '');
-CREATE TABLE IF NOT EXISTS youtube_watch (
- profile_id TEXT NOT NULL,channel_id TEXT NOT NULL,head TEXT NOT NULL DEFAULT '',
- back_token TEXT,PRIMARY KEY(profile_id,channel_id));
-CREATE TABLE IF NOT EXISTS youtube_candidates (
- profile_id TEXT NOT NULL,video_id TEXT NOT NULL,channel_id TEXT NOT NULL,published TEXT NOT NULL,
- source_id TEXT,job_id TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'available',
- claimed_day TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '', attempts INTEGER NOT NULL DEFAULT 0,
- PRIMARY KEY(profile_id,video_id));
-CREATE TABLE IF NOT EXISTS youtube_slots (
- profile_id TEXT NOT NULL,due TEXT NOT NULL,clip_id TEXT NOT NULL,export_id TEXT NOT NULL,
- draft TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'pending',detail TEXT NOT NULL DEFAULT '',
- PRIMARY KEY(profile_id,due),UNIQUE(profile_id,clip_id));
-"""
+SCHEMA = (
+    "\nCREATE TABLE IF NOT EXISTS youtube_channels (\n profile_id TEXT NOT "
+    "NULL REFERENCES studio_profiles(id), channel_id TEXT NOT NULL,\n "
+    "title TEXT NOT NULL, uploads TEXT NOT NULL, PRIMARY KEY(profile_id,"
+    "channel_id));\nCREATE TABLE IF NOT EXISTS youtube_catalog (\n "
+    "profile_id TEXT NOT NULL, video_id TEXT NOT NULL, channel_id TEXT NOT "
+    "NULL,\n title TEXT NOT NULL, published TEXT NOT NULL DEFAULT '',\n "
+    "PRIMARY KEY(profile_id,video_id));\nCREATE INDEX IF NOT EXISTS "
+    "youtube_catalog_channel ON youtube_catalog(profile_id,channel_id,"
+    "published);\nCREATE TABLE IF NOT EXISTS youtube_source_items (\n "
+    "source_id TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE, "
+    "position INTEGER NOT NULL,\n profile_id TEXT NOT NULL, channel_id "
+    "TEXT NOT NULL, video_id TEXT NOT NULL, title TEXT NOT NULL,\n PRIMARY "
+    "KEY(source_id,position));\nCREATE TABLE IF NOT EXISTS youtube_rules "
+    "(\n profile_id TEXT PRIMARY KEY REFERENCES studio_profiles(id), "
+    "config TEXT NOT NULL,\n next_scan REAL NOT NULL DEFAULT 0, detail "
+    "TEXT NOT NULL DEFAULT '');\nCREATE TABLE IF NOT EXISTS youtube_watch "
+    "(\n profile_id TEXT NOT NULL,channel_id TEXT NOT NULL,head TEXT NOT "
+    "NULL DEFAULT '',\n back_token TEXT,PRIMARY KEY(profile_id,"
+    "channel_id));\nCREATE TABLE IF NOT EXISTS youtube_candidates (\n "
+    "profile_id TEXT NOT NULL,video_id TEXT NOT NULL,channel_id TEXT NOT "
+    "NULL,published TEXT NOT NULL,\n source_id TEXT,job_id TEXT NOT NULL,"
+    "state TEXT NOT NULL DEFAULT 'available',\n claimed_day TEXT NOT NULL "
+    "DEFAULT '', detail TEXT NOT NULL DEFAULT '', attempts INTEGER NOT "
+    "NULL DEFAULT 0,\n PRIMARY KEY(profile_id,video_id));\nCREATE TABLE IF "
+    "NOT EXISTS youtube_slots (\n profile_id TEXT NOT NULL,due TEXT NOT "
+    "NULL,clip_id TEXT NOT NULL,export_id TEXT NOT NULL,\n draft TEXT NOT "
+    "NULL,state TEXT NOT NULL DEFAULT 'pending',detail TEXT NOT NULL "
+    "DEFAULT '',\n PRIMARY KEY(profile_id,due),UNIQUE(profile_id,"
+    "clip_id));\n"
+)
 
 
 def init_tables():
@@ -177,7 +179,11 @@ def extract(url, **options):
     except yt_dlp.utils.DownloadError as exc:
         raise HTTPException(
             422,
-            "YouTube could not read this public page. Check the handle or connect YouTube in Profiles.",
+            (
+                "YouTube could not read this public page. Check the handle or connect "
+                "YouTube in "
+                "Profiles."
+            ),
         ) from exc
 
 
@@ -292,7 +298,8 @@ def remove(pid: str, cid: str):
 
 
 def fetch_page(pid, saved_channel, token=""):
-    # Tokens are backend-specific. Keeping their origin avoids wrong offsets when a user connects Google later.
+    # Tokens are backend-specific. Keeping their origin avoids wrong offsets
+    # when a user connects Google later.
     with youtube_client(pid) as http:
         if (http is not None and not token.startswith("flat:")) or token.startswith("api:"):
             if http is None:
@@ -366,7 +373,10 @@ def join_media(sources, folder):
         if not source.has_audio:
             args += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]
             audio = "1:a:0"
-        vf = f"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p"
+        vf = (
+            f"scale={w}:{h}:force_original_aspect_ratio=decrease,"
+            f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p"
+        )
         result = subprocess.run(
             [
                 *args,
@@ -439,7 +449,11 @@ def import_selection(pid, ids, title=""):
     with connection() as db:
         for vid in ids:
             row = db.execute(
-                "SELECT v.* FROM youtube_catalog v JOIN youtube_channels c USING(profile_id,channel_id) WHERE v.profile_id=? AND v.video_id=?",
+                (
+                    "SELECT v.* FROM youtube_catalog v JOIN youtube_channels c "
+                    "USING(profile_id,channel_id) WHERE v.profile_id=? AND "
+                    "v.video_id=?"
+                ),
                 (pid, vid),
             ).fetchone()
             if not row:
@@ -471,8 +485,13 @@ def import_selection(pid, ids, title=""):
                 )
         with connection() as db:
             db.execute(
-                """INSERT INTO sources(id,type,url,filename,path,title,channel,duration_s,width,height,fps,has_audio,has_video,created_at)
-                       VALUES(:id,:type,:url,:filename,:path,:title,:channel,:duration_s,:width,:height,:fps,:has_audio,:has_video,:created_at)""",
+                (
+                    "INSERT INTO sources(id,type,url,filename,path,title,channel,"
+                    "duration_s,width,height,fps,has_audio,has_video,created_at)\n         "
+                    "              VALUES(:id,:type,:url,:filename,:path,:title,:channel,"
+                    ":duration_s,:width,:height,:fps,:has_audio,:has_video,"
+                    ":created_at)"
+                ),
                 asdict(final),
             )
             db.executemany(

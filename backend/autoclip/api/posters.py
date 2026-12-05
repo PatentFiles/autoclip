@@ -17,14 +17,18 @@ router = APIRouter(tags=["previews"])
 
 
 def _image(path: Path) -> FileResponse:
-    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, no-cache"})
+    return FileResponse(
+        path, media_type="image/jpeg", headers={"Cache-Control": "private, no-cache"}
+    )
 
 
 def _frame(video: Path, directory: Path, frame_index: int) -> FileResponse:
     if not video.is_file():
         raise HTTPException(404, "The video file is unavailable.")
     stat = video.stat()
-    key = hashlib.sha256(f"{video}|{stat.st_size}|{stat.st_mtime_ns}|{frame_index}".encode()).hexdigest()[:24]
+    key = hashlib.sha256(
+        f"{video}|{stat.st_size}|{stat.st_mtime_ns}|{frame_index}".encode()
+    ).hexdigest()[:24]
     path = directory / f"{key}.jpg"
     if not path.is_file():
         try:

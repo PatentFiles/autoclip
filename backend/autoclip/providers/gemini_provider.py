@@ -76,13 +76,20 @@ class GeminiProvider(LLMProvider):
         try:
             client = self._client()
             models = await asyncio.to_thread(lambda: list(client.models.list()))
-            names = sorted(m.name.removeprefix("models/") for m in models if getattr(m, "name", None))
+            names = sorted(
+                m.name.removeprefix("models/") for m in models if getattr(m, "name", None)
+            )
             if self.model.removeprefix("models/") not in names:
                 # A configured alias can resolve even when omitted from the catalogue.
                 try:
                     await asyncio.to_thread(client.models.get, model=self.model)
                 except Exception:
-                    return ProviderStatus(name=self.name, available=False, detail=f"Choose a model available to this key. Current: {self.model}", models=names)
+                    return ProviderStatus(
+                        name=self.name,
+                        available=False,
+                        detail=f"Choose a model available to this key. Current: {self.model}",
+                        models=names,
+                    )
             names = names[:100]
         except Exception as exc:
             return ProviderStatus(name=self.name, available=False, detail=str(exc)[:200])

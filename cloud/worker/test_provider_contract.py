@@ -79,11 +79,11 @@ def test_real_order_signed_packet_media_and_receipt(tmp_path, monkeypatch, capab
         youtube_video_id="abcdefghijk" if online else None,
         aspect="16:9",
         sponsor_ranges=[{"start": 0.2, "end": 2, "label": "Guest"}]
-        if not kind in ("runpod-video", "runpod-scene")
+        if kind not in ("runpod-video", "runpod-scene")
         else [],
     )
     assert core.quote(body) == (6 if kind in ("runpod-video", "runpod-scene") else 2)
-    job = dict(id=jid, user_id=uid, capability=kind, payload=body.model_dump(mode="json"))
+    job = {"id": jid, "user_id": uid, "capability": kind, "payload": body.model_dump(mode="json")}
 
     def transport(req):
         path = req.url.path

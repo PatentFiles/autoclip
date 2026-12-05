@@ -55,7 +55,8 @@ def master(body: Path, output: Path, *, intro=None, outro=None, music=None, gain
                 else "anullsrc=r=48000:cl=stereo"
             )
             filters.append(
-                f"{audio},apad,atrim=end_sample={round(length * 48000)},asetpts=PTS-STARTPTS[a{seq}]"
+                f"{audio},apad,atrim=end_sample={round(length * 48000)},"
+                f"asetpts=PTS-STARTPTS[a{seq}]"
             )
             mapping[name] = seq
         body_idx = mapping["body"]

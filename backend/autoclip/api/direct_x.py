@@ -1,4 +1,5 @@
 """X desktop OAuth (public client + PKCE) and first-party video publishing."""
+
 from __future__ import annotations
 
 import base64
@@ -52,7 +53,9 @@ def _redirect(request: Request) -> str:
 
 def _client_id() -> str:
     packaged = Path(__file__).resolve().parents[1] / "assets" / "x-client-id.txt"
-    default = os.getenv("AUTOCLIP_X_CLIENT_ID") or (packaged.read_text().strip() if packaged.is_file() else "")
+    default = os.getenv("AUTOCLIP_X_CLIENT_ID") or (
+        packaged.read_text().strip() if packaged.is_file() else ""
+    )
     return direct._secret("get", "x-client-id") or default
 
 
@@ -81,15 +84,26 @@ def connect(pid: str, request: Request):
         raise HTTPException(409, "Add the public client ID from your X Native App first.")
     redirect = _redirect(request)
     state, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(48)
-    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+    challenge = (
+        base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+    )
     origin = str(request.base_url).rstrip("/")
     with _lock:
         now = time.monotonic()
         for key in [k for k, login in _pending.items() if login.expires <= now]:
             del _pending[key]
-        _pending[state] = Login(pid, client_id, verifier, redirect, origin + "/profiles#x", now + 600)
-    params = {"response_type": "code", "client_id": client_id, "redirect_uri": redirect, "scope": SCOPES,
-              "state": state, "code_challenge": challenge, "code_challenge_method": "S256"}
+        _pending[state] = Login(
+            pid, client_id, verifier, redirect, origin + "/profiles#x", now + 600
+        )
+    params = {
+        "response_type": "code",
+        "client_id": client_id,
+        "redirect_uri": redirect,
+        "scope": SCOPES,
+        "state": state,
+        "code_challenge": challenge,
+        "code_challenge_method": "S256",
+    }
     return {"url": "https://x.com/i/oauth2/authorize?" + urlencode(params)}
 
 
@@ -108,7 +122,9 @@ def _checked(response: httpx.Response, stage: str) -> dict:
     except ValueError as exc:
         raise HTTPException(502, f"X returned an unreadable {stage} result.") from exc
     if not isinstance(body, dict) or (body.get("errors") and not body.get("data")):
-        raise HTTPException(502, f"X could not confirm {stage}. Check the destination before retrying.")
+        raise HTTPException(
+            502, f"X could not confirm {stage}. Check the destination before retrying."
+        )
     return body
 
 
@@ -117,9 +133,16 @@ def _tokens(client, form, *, previous=None):
     refresh = body.get("refresh_token") or (previous or {}).get("refresh_token")
     scopes = set((body.get("scope") or (previous or {}).get("scope") or "").split())
     if not body.get("access_token") or not refresh or not set(SCOPES.split()).issubset(scopes):
-        raise HTTPException(409, "Reconnect X with media upload, post creation and offline access enabled.")
-    return {"client_id": form["client_id"], "access_token": body["access_token"], "refresh_token": refresh,
-            "scope": " ".join(sorted(scopes)), "expires": time.time() + int(body.get("expires_in", 7200))}
+        raise HTTPException(
+            409, "Reconnect X with media upload, post creation and offline access enabled."
+        )
+    return {
+        "client_id": form["client_id"],
+        "access_token": body["access_token"],
+        "refresh_token": refresh,
+        "scope": " ".join(sorted(scopes)),
+        "expires": time.time() + int(body.get("expires_in", 7200)),
+    }
 
 
 def _auth(token):
@@ -129,7 +152,11 @@ def _auth(token):
 @router.get("/connect/x")
 def callback(request: Request, state: str, code: str = "", error: str = ""):
     loopback = {"127.0.0.1", "::1", "localhost", "testclient"}
-    if request.url.hostname not in loopback or not request.client or request.client.host not in loopback:
+    if (
+        request.url.hostname not in loopback
+        or not request.client
+        or request.client.host not in loopback
+    ):
         raise HTTPException(403, "Open the X callback on the AutoClip computer.")
     with _lock:
         login = _pending.pop(state, None)
@@ -139,16 +166,32 @@ def callback(request: Request, state: str, code: str = "", error: str = ""):
         return RedirectResponse(login.return_to.replace("#x", "?x=cancelled#x"), status_code=303)
     with _http() as client:
         try:
-            creds = _tokens(client, {"grant_type":"authorization_code", "client_id":login.client_id,
-                "code":code, "redirect_uri":login.redirect, "code_verifier":login.verifier})
-            me = _checked(client.get(API + "/users/me", headers=_auth(creds["access_token"])), "account lookup").get("data", {})
+            creds = _tokens(
+                client,
+                {
+                    "grant_type": "authorization_code",
+                    "client_id": login.client_id,
+                    "code": code,
+                    "redirect_uri": login.redirect,
+                    "code_verifier": login.verifier,
+                },
+            )
+            me = _checked(
+                client.get(API + "/users/me", headers=_auth(creds["access_token"])),
+                "account lookup",
+            ).get("data", {})
         except httpx.RequestError as exc:
-            raise HTTPException(502, "Could not contact X. Return to Profiles and connect again.") from exc
+            raise HTTPException(
+                502, "Could not contact X. Return to Profiles and connect again."
+            ) from exc
     if not me.get("id") or not me.get("username"):
         raise HTTPException(502, "X did not identify the connected account.")
     direct.link_account(login.profile, "x", str(me["id"]), "@" + me["username"], creds)
-    return RedirectResponse(login.return_to.replace("#x", "?x=connected#x"), status_code=303,
-                            headers={"Referrer-Policy":"no-referrer","Cache-Control":"no-store"})
+    return RedirectResponse(
+        login.return_to.replace("#x", "?x=connected#x"),
+        status_code=303,
+        headers={"Referrer-Policy": "no-referrer", "Cache-Control": "no-store"},
+    )
 
 
 def _access(client, pid, aid):
@@ -157,8 +200,15 @@ def _access(client, pid, aid):
         direct._account(pid, aid, "x")
         creds = direct._credentials(aid)
         if time.time() + 120 >= creds.get("expires", 0):
-            creds = _tokens(client, {"client_id":creds["client_id"], "grant_type":"refresh_token",
-                                     "refresh_token":creds["refresh_token"]}, previous=creds)
+            creds = _tokens(
+                client,
+                {
+                    "client_id": creds["client_id"],
+                    "grant_type": "refresh_token",
+                    "refresh_token": creds["refresh_token"],
+                },
+                previous=creds,
+            )
             direct._secret("save", aid, json.dumps(creds))
         return creds["access_token"]
 
@@ -169,18 +219,35 @@ def _publish(client, token: str, media: Path, text: str):
         raise HTTPException(422, "Select a rendered MP4 for X.")
     headers = _auth(token)
     base = API + "/media/upload"
-    body = _checked(client.post(base + "/initialize", headers=headers, json={
-        "media_type":"video/mp4", "total_bytes":size, "media_category":"tweet_video"}), "media initialization")
+    body = _checked(
+        client.post(
+            base + "/initialize",
+            headers=headers,
+            json={"media_type": "video/mp4", "total_bytes": size, "media_category": "tweet_video"},
+        ),
+        "media initialization",
+    )
     media_id = str(body.get("data", {}).get("id", ""))
     if not re.fullmatch(r"[0-9]{1,19}", media_id):
         raise HTTPException(502, "X did not return a media upload ID.")
     with media.open("rb") as file:
         segment = 0
         while chunk := file.read(CHUNK_BYTES):
-            _checked(client.post(f"{base}/{media_id}/append", headers=headers, json={
-                "segment_index":segment, "media":base64.b64encode(chunk).decode("ascii")}), "media upload")
+            _checked(
+                client.post(
+                    f"{base}/{media_id}/append",
+                    headers=headers,
+                    json={
+                        "segment_index": segment,
+                        "media": base64.b64encode(chunk).decode("ascii"),
+                    },
+                ),
+                "media upload",
+            )
             segment += 1
-    body = _checked(client.post(f"{base}/{media_id}/finalize", headers=headers), "media finalization")
+    body = _checked(
+        client.post(f"{base}/{media_id}/finalize", headers=headers), "media finalization"
+    )
     if not isinstance(body.get("data"), dict):
         raise HTTPException(502, "X did not confirm media finalization.")
     info = body["data"].get("processing_info")
@@ -192,17 +259,27 @@ def _publish(client, token: str, media: Path, text: str):
         if time.monotonic() + wait >= deadline:
             raise HTTPException(504, "X is still processing the video. The post was not submitted.")
         time.sleep(wait)
-        response = client.get(base, params={"command":"STATUS", "media_id":media_id}, headers=headers)
+        response = client.get(
+            base, params={"command": "STATUS", "media_id": media_id}, headers=headers
+        )
         info = _checked(response, "processing status").get("data", {}).get("processing_info")
         if not info:
             raise HTTPException(502, "X did not confirm that the video finished processing.")
     # The outbox marks ambiguous submissions for manual review, never repeated automatically.
-    result = _checked(client.post(API + "/tweets", headers=headers, json={
-        "text":text, "media":{"media_ids":[media_id]}}), "post creation")
+    result = _checked(
+        client.post(
+            API + "/tweets",
+            headers=headers,
+            json={"text": text, "media": {"media_ids": [media_id]}},
+        ),
+        "post creation",
+    )
     post_id = str(result.get("data", {}).get("id", ""))
     if not post_id.isdecimal():
-        raise HTTPException(502, "Check this account in X before trying again. The post ID was unavailable.")
-    return {"id":post_id, "url":"https://x.com/i/web/status/" + post_id, "status":"published"}
+        raise HTTPException(
+            502, "Check this account in X before trying again. The post ID was unavailable."
+        )
+    return {"id": post_id, "url": "https://x.com/i/web/status/" + post_id, "status": "published"}
 
 
 def deliver(pid, aid, account, media, metadata):
@@ -211,4 +288,6 @@ def deliver(pid, aid, account, media, metadata):
             token = _access(client, pid, aid)
             return _publish(client, token, media, metadata["description"] or metadata["title"])
         except httpx.RequestError as exc:
-            raise HTTPException(502, "The X connection was interrupted. Check the account before sending again.") from exc
+            raise HTTPException(
+                502, "The X connection was interrupted. Check the account before sending again."
+            ) from exc

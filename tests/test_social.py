@@ -2,28 +2,38 @@
 
 import httpx
 import pytest
-from fastapi import HTTPException
-
 from autoclip import postiz
 from autoclip.api import social
+from fastapi import HTTPException
 
 
 @pytest.fixture
 def remote(monkeypatch, fake_keyring):
     monkeypatch.setattr(social, "keyring", fake_keyring)
-    channels = [{"id": p, "name": p, "identifier": p, "disabled": False, "profile": p}
-                for p in postiz.PLATFORMS]
+    channels = [
+        {"id": p, "name": p, "identifier": p, "disabled": False, "profile": p}
+        for p in postiz.PLATFORMS
+    ]
     events = []
     state = {"posts": [], "unconfirmed": False}
 
     def handle(req):
         import json
+
         events.append((req.method, req.url.path))
         assert req.headers["Authorization"] == "test-key"
         path = req.url.path.rsplit("/", 1)[-1]
         if "/integration-trigger/" in req.url.path:
-            return httpx.Response(200, json={"output": {"allow": ["media"], "is_flair_required": True,
-                                                        "flairs": [{"id": "abc", "name": "Music"}]}})
+            return httpx.Response(
+                200,
+                json={
+                    "output": {
+                        "allow": ["media"],
+                        "is_flair_required": True,
+                        "flairs": [{"id": "abc", "name": "Music"}],
+                    }
+                },
+            )
         if path == "integrations":
             return httpx.Response(200, json=channels)
         if path == "upload":
@@ -36,16 +46,24 @@ def remote(monkeypatch, fake_keyring):
             if state["unconfirmed"]:
                 return httpx.Response(202, json=[])
             post = data["posts"][0]
-            saved = {"id": f"p{len(state['posts'])+1}", "state": "QUEUE", **post}
+            saved = {"id": f"p{len(state['posts']) + 1}", "state": "QUEUE", **post}
             state["posts"].append(saved)
-            return httpx.Response(201, json=[{"postId": saved["id"],
-                                              "integration": post["integration"]["id"]}])
+            return httpx.Response(
+                201, json=[{"postId": saved["id"], "integration": post["integration"]["id"]}]
+            )
         if path == "x":
             return httpx.Response(200, json={"url": "https://x.com/i/oauth2/authorize?state=test"})
         raise AssertionError(f"Unexpected call {path}")
 
-    monkeypatch.setattr(postiz, "client", lambda base, key: httpx.Client(
-        base_url=base + "/", headers={"Authorization": key}, transport=httpx.MockTransport(handle)))
+    monkeypatch.setattr(
+        postiz,
+        "client",
+        lambda base, key: httpx.Client(
+            base_url=base + "/",
+            headers={"Authorization": key},
+            transport=httpx.MockTransport(handle),
+        ),
+    )
     social.configure("artist", social.GatewayConfig(api_key="test-key"))
     social.bind_channels("artist", social.Channels(channel_ids=["x", "reddit", "tiktok"]))
     return state, events
@@ -122,9 +140,14 @@ def test_missing_receipt_never_claims_success(remote, tmp_path):
     assert len([e for e in events if e == ("POST", "/api/public/v1/posts")]) == 1
 
 
-@pytest.mark.parametrize("base", ["http://example.com/api/public/v1",
-                                  "https://user:secret@example.com/api/public/v1",
-                                  "https://postiz.example/api/public/v1?api_key=secret"])
+@pytest.mark.parametrize(
+    "base",
+    [
+        "http://example.com/api/public/v1",
+        "https://user:secret@example.com/api/public/v1",
+        "https://postiz.example/api/public/v1?api_key=secret",
+    ],
+)
 def test_gateway_address_validation(base):
     with pytest.raises(HTTPException):
         postiz.api_url(base)
@@ -154,24 +177,37 @@ def test_community_requires_matching_flair_before_upload(remote, tmp_path):
     clip.write_bytes(b"mp4")
     cover.write_bytes(b"jpg")
     with pytest.raises(HTTPException, match="flair"):
-        social.publish("artist", "reddit", clip, {"title": "Artist"}, {"subreddit": "videos"},
-                       thumbnail=cover)
+        social.publish(
+            "artist", "reddit", clip, {"title": "Artist"}, {"subreddit": "videos"}, thumbnail=cover
+        )
     assert not any(path.endswith("/upload") for method, path in events)
 
 
-@pytest.mark.parametrize("method,visibility,status", [
-    (None,None,"unknown"),
-    ("UPLOAD","SELF_ONLY","delivered_to_inbox"),
-    ("DIRECT_POST","SELF_ONLY","published_visibility_unconfirmed"),
-    ("DIRECT_POST","PUBLIC_TO_EVERYONE","published"),
-])
-def test_tiktok_handoff_uses_confirmed_method_and_visibility(remote,tmp_path,method,visibility,status):
-    state,_=remote
-    clip=tmp_path/"video.mp4";clip.write_bytes(b"local")
-    receipt=social.publish("artist","tiktok",clip,{"title":"T","description":"D"},{"tiktok_mode":"review"})
-    match=state["posts"][0]
-    link="https://www.tiktok.com/@artist/video/123"
-    match.update(state="PUBLISHED",releaseURL=link,settings={"content_posting_method":method,"privacy_level":visibility})
-    check=social.receipt_status("artist",receipt["id"])
-    assert check["status"]==status
-    assert ("url" in check)==(status=="published")
+@pytest.mark.parametrize(
+    "method,visibility,status",
+    [
+        (None, None, "unknown"),
+        ("UPLOAD", "SELF_ONLY", "delivered_to_inbox"),
+        ("DIRECT_POST", "SELF_ONLY", "published_visibility_unconfirmed"),
+        ("DIRECT_POST", "PUBLIC_TO_EVERYONE", "published"),
+    ],
+)
+def test_tiktok_handoff_uses_confirmed_method_and_visibility(
+    remote, tmp_path, method, visibility, status
+):
+    state, _ = remote
+    clip = tmp_path / "video.mp4"
+    clip.write_bytes(b"local")
+    receipt = social.publish(
+        "artist", "tiktok", clip, {"title": "T", "description": "D"}, {"tiktok_mode": "review"}
+    )
+    match = state["posts"][0]
+    link = "https://www.tiktok.com/@artist/video/123"
+    match.update(
+        state="PUBLISHED",
+        releaseURL=link,
+        settings={"content_posting_method": method, "privacy_level": visibility},
+    )
+    check = social.receipt_status("artist", receipt["id"])
+    assert check["status"] == status
+    assert ("url" in check) == (status == "published")

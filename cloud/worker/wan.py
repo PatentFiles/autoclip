@@ -178,7 +178,8 @@ def comfy(folder, model):
                     while time.monotonic() < until:
                         if server.poll() is not None:
                             raise ValueError(
-                                "ComfyUI failed to start on the GPU worker. Check the worker image and driver."
+                                "ComfyUI failed to start on the GPU worker. Check "
+                                "the worker image and driver."
                             )
                         try:
                             response = client.get("/system_stats")

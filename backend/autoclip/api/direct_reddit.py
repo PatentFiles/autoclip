@@ -121,7 +121,11 @@ def session(app, refresh=None, on_refresh=None):
         ) as exc:
             raise HTTPException(
                 502,
-                "Reddit could not confirm the request. Check the account and connection before retrying.",
+                (
+                    "Reddit could not confirm the request. Check the account and "
+                    "connection before "
+                    "retrying."
+                ),
             ) from exc
 
 
@@ -186,7 +190,9 @@ def callback(request: Request, state: str = "", code: str = ""):
         headers={
             "Cache-Control": "no-store",
             "Referrer-Policy": "no-referrer",
-            "Content-Security-Policy": "default-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+            ("Content-Security-Policy"): (
+                "default-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+            ),
         },
     )
 
@@ -268,7 +274,11 @@ def deliver(pid, aid, account, media, metadata, options, cover):
             timeout=60,
             resubmit=False,
         )
-        if not receipt or not getattr(receipt, "id", None) or not re.fullmatch(r"[A-Za-z0-9]+", str(receipt.id)):
+        if (
+            not receipt
+            or not getattr(receipt, "id", None)
+            or not re.fullmatch(r"[A-Za-z0-9]+", str(receipt.id))
+        ):
             raise HTTPException(
                 409, "Check Reddit before retrying. The submission receipt is missing."
             )

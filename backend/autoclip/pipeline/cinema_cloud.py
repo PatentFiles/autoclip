@@ -122,7 +122,8 @@ def download(client, url, file, cancelled):
                 continue
             if not res.is_success:
                 raise RuntimeError(
-                    f"Video download returned HTTP {res.status_code}. Reopen the render to retry the download."
+                    f"Video download returned HTTP {res.status_code}. "
+                    "Reopen the render to retry the download."
                 )
             size = 0
             with file.open("wb") as out:
@@ -156,13 +157,17 @@ def obtain(client, *, key, mode, payload, prepared, receipt, signature, dest, ca
             state = {}
         if state.get("state") == "nsfw":
             raise RuntimeError(
-                "The provider declined this prompt. Edit the storyboard or create a different scene before resubmitting."
+                "The provider declined this prompt. Edit the storyboard or create a "
+                "different scene before "
+                "resubmitting."
             )
         rid = state.get("request_id")
         if not rid:
             if state.get("state") == "submitting":
                 raise RuntimeError(
-                    "The submission acknowledgement was interrupted. Check Higgsfield Requests before starting a new render."
+                    "The submission acknowledgement was interrupted. Check Higgsfield "
+                    "Requests before starting a new "
+                    "render."
                 )
             if cancelled():
                 raise RuntimeError("Generation cancelled.")
@@ -181,7 +186,9 @@ def obtain(client, *, key, mode, payload, prepared, receipt, signature, dest, ca
             rid = record.get("request_id")
             if not isinstance(rid, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,180}", rid):
                 raise RuntimeError(
-                    "Higgsfield did not return a usable request ID. Check the provider dashboard before retrying."
+                    "Higgsfield did not return a usable request ID. Check the provider "
+                    "dashboard before "
+                    "retrying."
                 )
             state = {"signature": signature, "request_id": rid, "state": "accepted"}
             write_json(receipt, state)
@@ -214,7 +221,8 @@ def obtain(client, *, key, mode, payload, prepared, receipt, signature, dest, ca
         if status in ("failed", "canceled", "cancelled", "nsfw"):
             write_json(receipt, {**state, "state": status})
             raise RuntimeError(
-                f"Higgsfield request {rid} ended with status {status}. Check it in the provider dashboard."
+                f"Higgsfield request {rid} ended with status {status}. "
+                "Check it in the provider dashboard."
             )
         if status not in ("queued", "in_progress", "processing", "in_queue"):
             raise RuntimeError(
@@ -289,7 +297,11 @@ def _shot(
         # image range; the provider never receives dialogue, music, or adjacent takes.
         if source is not None:
             prepared = root / "source.mp4"
-            filter_ = f"fps=24,scale={cw}:{ch}:force_original_aspect_ratio=decrease,pad={cw}:{ch}:(ow-iw)/2:(oh-ih)/2,setsar=1,tpad=stop_mode=clone:stop_duration={total}"
+            filter_ = (
+                f"fps=24,scale={cw}:{ch}:force_original_aspect_ratio=decrease,"
+                f"pad={cw}:{ch}:(ow-iw)/2:(oh-ih)/2,setsar=1,"
+                f"tpad=stop_mode=clone:stop_duration={total}"
+            )
             ff(
                 [
                     "-ss",
@@ -340,7 +352,10 @@ def _shot(
                 progress=progress,
             )
         # Lock the generated media to the local edit frame count and framing.
-        vf = f"fps=24,scale={width}:{height}:force_original_aspect_ratio=increase,crop={width}:{height},setsar=1,tpad=stop_mode=clone:stop_duration=1"
+        vf = (
+            f"fps=24,scale={width}:{height}:force_original_aspect_ratio=increase,"
+            f"crop={width}:{height},setsar=1,tpad=stop_mode=clone:stop_duration=1"
+        )
         normalized = root / "conformed.mp4"
         ff(
             [

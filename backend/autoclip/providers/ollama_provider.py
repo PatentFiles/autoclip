@@ -120,10 +120,17 @@ class OllamaProvider(LLMProvider):
         # Ollama assigns the :latest tag when a bare model name is pulled.
         selected = self.model if ":" in self.model.rsplit("/", 1)[-1] else f"{self.model}:latest"
         if not self.model or not any(name in (self.model, selected) for name in models):
-            detail = (f"Model '{self.model}' is not installed." if self.model
-                      else "Choose an installed model.")
-            return ProviderStatus(name=self.name, available=False, detail=detail, models=sorted(models))
-        return ProviderStatus(name=self.name, available=True, detail=self.model, models=sorted(models))
+            detail = (
+                f"Model '{self.model}' is not installed."
+                if self.model
+                else "Choose an installed model."
+            )
+            return ProviderStatus(
+                name=self.name, available=False, detail=detail, models=sorted(models)
+            )
+        return ProviderStatus(
+            name=self.name, available=True, detail=self.model, models=sorted(models)
+        )
 
 
 def _translate_status(exc: httpx.HTTPStatusError, provider: str, model: str) -> ProviderError:

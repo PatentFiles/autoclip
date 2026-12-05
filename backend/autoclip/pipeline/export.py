@@ -123,7 +123,9 @@ def build_video_filtergraph(
             parts.append(prefix)
 
         if not request.has_video:
-            parts.append(f"color=c=black:s={out_w}x{out_h}:r=30:d={request.duration_s:.6f}[{label}]")
+            parts.append(
+                f"color=c=black:s={out_w}x{out_h}:r=30:d={request.duration_s:.6f}[{label}]"
+            )
             continue
         if request.ratio == "source":
             # Keep every source pixel. Pad at most one row or column when a
@@ -157,7 +159,9 @@ def build_video_filtergraph(
         parts.append(f"{current}null{output_label}")
 
     if request.watermark:
-        parts.append("[captioned][1:v]overlay=0:0:eof_action=repeat:format=auto,format=yuv420p[vout]")
+        parts.append(
+            "[captioned][1:v]overlay=0:0:eof_action=repeat:format=auto,format=yuv420p[vout]"
+        )
 
     return ";".join(parts)
 
@@ -303,12 +307,17 @@ def export_clip(
     if request.has_audio and settings.two_pass_loudness:
         try:
             filters = loudness.measured_filters(
-                request.source, settings.loudness_lufs, seek=seek, cancelled=cancelled,
+                request.source,
+                settings.loudness_lufs,
+                seek=seek,
+                cancelled=cancelled,
             )
         except ffmpeg.Cancelled:
             raise
         except Exception as exc:
-            raise ExportError(f"Could not measure audio for {request.destination.name}: {exc}") from exc
+            raise ExportError(
+                f"Could not measure audio for {request.destination.name}: {exc}"
+            ) from exc
         audio_args = loudness.filter_args(filters)
 
     inputs = [
@@ -339,8 +348,13 @@ def export_clip(
     ]
 
     def encode(codec):
-        ffmpeg.run([*inputs, *codec, *outputs], total_duration_s=request.duration_s,
-                   on_progress=on_progress, cancelled=cancelled, cwd=render_cwd)
+        ffmpeg.run(
+            [*inputs, *codec, *outputs],
+            total_duration_s=request.duration_s,
+            on_progress=on_progress,
+            cancelled=cancelled,
+            cwd=render_cwd,
+        )
 
     codec = encoder_args(settings)
     try:

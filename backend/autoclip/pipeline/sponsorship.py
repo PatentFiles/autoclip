@@ -195,12 +195,18 @@ def transcript_cues(transcript, duration):
         index = max(0, bisect_right(offsets, pos) - 1)
         first = index
         while first:
-            previous, word = words[first-1], words[first]
-            if previous.ends_sentence or word.start - previous.end > .8:
+            previous, word = words[first - 1], words[first]
+            if previous.ends_sentence or word.start - previous.end > 0.8:
                 break
-            if not opening and previous.text.strip(".,!? ").lower() not in {"now","and","so","okay","alright"}:
+            if not opening and previous.text.strip(".,!? ").lower() not in {
+                "now",
+                "and",
+                "so",
+                "okay",
+                "alright",
+            }:
                 break
-            if words[index].start - previous.start > 4 or index-first >= 12:
+            if words[index].start - previous.start > 4 or index - first >= 12:
                 break
             first -= 1
         when = round(max(0.0, min(words[first].start, duration)), 3)
@@ -208,10 +214,10 @@ def transcript_cues(transcript, duration):
             if current is not None and when > current["start"]:
                 current["end"] = when
                 current = None
-        elif current is None or when-current["start"] > 45:
+        elif current is None or when - current["start"] > 45:
             last = index
-            while last+1 < len(words) and last-first < 36 and not words[last].ends_sentence:
+            while last + 1 < len(words) and last - first < 36 and not words[last].ends_sentence:
                 last += 1
-            current = {"start":when, "end":None, "cue":" ".join(parts[first:last+1])[:400]}
+            current = {"start": when, "end": None, "cue": " ".join(parts[first : last + 1])[:400]}
             results.append(current)
     return results

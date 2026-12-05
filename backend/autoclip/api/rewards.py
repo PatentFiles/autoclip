@@ -102,7 +102,8 @@ def create_campaign(pid: str, brief: Brief):
                 (cid, pid, name, url, market, json.dumps(platforms), brief.approval),
             )
             from .applications import require_approval
-            require_approval(db,cid,brief.application_required)
+
+            require_approval(db, cid, brief.application_required)
         except IntegrityError as exc:
             raise HTTPException(409, "This profile already has that campaign.") from exc
     return {"id": cid}
@@ -138,7 +139,8 @@ def link_for_delivery(brief, platform, options, export_id, target, approvals):
         return ""
     platform = "instagram" if platform.startswith("instagram") else platform
     from .applications import check
-    check(brief["id"],target)
+
+    check(brief["id"], target)
     if platform not in brief["platforms"]:
         raise HTTPException(
             422,
@@ -191,6 +193,7 @@ def receipt_rows(pid, delivery_id=None):
     with connection() as db:
         schema(db)
         from .applications import schema as app_schema
+
         app_schema(db)
         sql = """SELECT d.id,d.platform,d.status,d.label,d.url,d.due,d.payload,
                  c.name,c.url AS campaign_url,
@@ -208,9 +211,24 @@ def receipt_rows(pid, delivery_id=None):
             link = r["recorded_url"]
             metadata = json.loads(r["payload"])["metadata"]
             eligible = r["status"] == "published" or (
-                r["status"] == "uploaded" and r["platform"] == "youtube" and metadata.get("privacy") == "public"
+                r["status"] == "uploaded"
+                and r["platform"] == "youtube"
+                and metadata.get("privacy") == "public"
             )
-            if not link and r["url"] and (eligible or db.execute("SELECT 1 FROM campaign_publications WHERE delivery=? AND basis='confirmed'", (r["id"],)).fetchone()):
+            if (
+                not link
+                and r["url"]
+                and (
+                    eligible
+                    or db.execute(
+                        (
+                            "SELECT 1 FROM campaign_publications WHERE delivery=? AND "
+                            "basis='confirmed'"
+                        ),
+                        (r["id"],),
+                    ).fetchone()
+                )
+            ):
                 with suppress(HTTPException):
                     link = post_link(r["platform"], r["url"])
             result.append(
@@ -248,7 +266,14 @@ def submitted(pid: str, did: str, body: Submission):
     if not rows:
         raise HTTPException(404, "Campaign delivery not found.")
     row = rows[0]
-    if row["status"] in {"queued", "sending", "cancelled", "archived", "missed_slot", "approval_hold"}:
+    if row["status"] in {
+        "queued",
+        "sending",
+        "cancelled",
+        "archived",
+        "missed_slot",
+        "approval_hold",
+    }:
         raise HTTPException(409, "Publish the post and complete the marketplace submission first.")
     url = post_link(row["platform"], body.url)
     if row["post_url"] and row["post_url"] != url:

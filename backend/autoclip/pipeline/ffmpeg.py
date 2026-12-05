@@ -178,8 +178,14 @@ def probe(path: Path) -> MediaInfo:
     streams = data.get("streams", [])
     fmt = data.get("format", {})
 
-    video = next((s for s in streams if s.get("codec_type") == "video"
-                  and not s.get("disposition", {}).get("attached_pic")), None)
+    video = next(
+        (
+            s
+            for s in streams
+            if s.get("codec_type") == "video" and not s.get("disposition", {}).get("attached_pic")
+        ),
+        None,
+    )
     audio = next((s for s in streams if s.get("codec_type") == "audio"), None)
 
     info = MediaInfo(
@@ -203,13 +209,15 @@ def probe(path: Path) -> MediaInfo:
 def display_dimensions(stream: dict) -> tuple[int | None, int | None]:
     """Decode in FFmpeg's display orientation, including quarter-turn phone movies."""
     width, height = _as_int(stream.get("width")), _as_int(stream.get("height"))
-    rotation = next((item["rotation"] for item in stream.get("side_data_list", [])
-                     if "rotation" in item), stream.get("tags", {}).get("rotate", 0))
+    rotation = next(
+        (item["rotation"] for item in stream.get("side_data_list", []) if "rotation" in item),
+        stream.get("tags", {}).get("rotate", 0),
+    )
     try:
         angle = float(rotation) % 360
     except (TypeError, ValueError):
         angle = 0
-    if abs(angle - 90) < .01 or abs(angle - 270) < .01:
+    if abs(angle - 90) < 0.01 or abs(angle - 270) < 0.01:
         return height, width
     return width, height
 

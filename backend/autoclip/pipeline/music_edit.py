@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import math
 import json
+import math
 import subprocess
 import tempfile
 from pathlib import Path
@@ -14,12 +14,34 @@ from .ffmpeg import ffmpeg_path, ffprobe_path, probe
 
 FPS = 24
 STYLES = {
-    "realism": "Photoreal live-action cinematography, natural light, believable movement and perspective.",
-    "paper": "Hand-cut paper animation, articulated paper puppets, layered cardstock sets, tactile torn edges, physical shadows.",
-    "clay": "Sculpted plasticine stop-motion animation, puppet armatures, expressive clay figures, miniature three-dimensional sets and handmade materials.",
-    "cel": "Hand-drawn cel animation, graphic silhouettes, ink outlines, painted animated backgrounds and expressive poses.",
-    "anime": "Cinematic hand-drawn anime, expressive linework, detailed painted scenery and dynamic staging.",
-    "comic": "Animated graphic novel, bold ink lines, halftone shading, a restricted illustrated palette and dynamic depth.",
+    ("realism"): (
+        "Photoreal live-action cinematography, natural light, believable movement and perspective."
+    ),
+    ("paper"): (
+        "Hand-cut paper animation, articulated paper puppets, layered "
+        "cardstock sets, tactile torn edges, physical "
+        "shadows."
+    ),
+    ("clay"): (
+        "Sculpted plasticine stop-motion animation, puppet armatures, "
+        "expressive clay figures, miniature three-dimensional sets and "
+        "handmade materials."
+    ),
+    ("cel"): (
+        "Hand-drawn cel animation, graphic silhouettes, ink outlines, painted "
+        "animated backgrounds and expressive "
+        "poses."
+    ),
+    ("anime"): (
+        "Cinematic hand-drawn anime, expressive linework, detailed painted "
+        "scenery and dynamic "
+        "staging."
+    ),
+    ("comic"): (
+        "Animated graphic novel, bold ink lines, halftone shading, a "
+        "restricted illustrated palette and dynamic "
+        "depth."
+    ),
 }
 COVERAGE = (
     "Establish the setting in a wide tracking shot. Reveal the subject in motion.",
@@ -118,7 +140,7 @@ def tempo(onset):
     best = max(scores)
     if best < 0.16:
         return None
-    lag = next(l for l, v in zip(lags, scores) if v >= best * 0.96)
+    lag = next(lag for lag, score in zip(lags, scores, strict=False) if score >= best * 0.96)
     return round(3000 / lag, 1)
 
 
@@ -156,7 +178,7 @@ def storyboard(path, idea, style, seed):
     scenes = lines[1:] if len(lines) > 1 else []
     common = lines[0] if lines else idea.strip()
     shots = []
-    for idx, (a, b) in enumerate(zip(cuts, cuts[1:])):
+    for idx, (a, b) in enumerate(zip(cuts, cuts[1:], strict=False)):
         start, end = a / FPS, b / FPS
         intensity = float(
             np.mean(energy[round(start * 50) : max(round(start * 50) + 1, round(end * 50))])
@@ -210,7 +232,10 @@ def conform(raw, output, frames, aspect):
     if src.duration_s < frames / FPS - 0.17:
         raise ValueError("The generator returned a truncated shot. Resume to regenerate it.")
     w, h = (720, 1280) if aspect == "9:16" else (960, 960) if aspect == "1:1" else (1280, 720)
-    vf = f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},setsar=1,fps={FPS},tpad=stop_mode=clone:stop_duration=0.2"
+    vf = (
+        f"scale={w}:{h}:force_original_aspect_ratio=increase,"
+        f"crop={w}:{h},setsar=1,fps={FPS},tpad=stop_mode=clone:stop_duration=0.2"
+    )
     subprocess.run(
         [
             ffmpeg_path(),
