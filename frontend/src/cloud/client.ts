@@ -16,10 +16,13 @@ function trustedEndpoint(value?: string) {
     return false
   }
 }
-export const configured = Boolean(
-  publishableKey && trustedEndpoint(supabaseUrl) && trustedEndpoint(apiOrigin),
+// Supabase login is independent of the paid processing API. Allow customers
+// to verify email/Google authentication before GPU or billing deployment.
+export const authConfigured = Boolean(
+  publishableKey && trustedEndpoint(supabaseUrl),
 )
-export const auth = configured
+export const configured = Boolean(authConfigured && trustedEndpoint(apiOrigin))
+export const auth = authConfigured
   ? createClient(supabaseUrl!, publishableKey!, { auth: { flowType: 'pkce' } })
   : null
 

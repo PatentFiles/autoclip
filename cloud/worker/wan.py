@@ -7,6 +7,7 @@ import json
 import math
 import os
 import secrets
+import shutil
 import socket
 import subprocess
 import sys
@@ -94,6 +95,28 @@ def validate(prompt, seconds, aspect):
 
 
 @contextmanager
+def transient_comfy_directory(folder):
+    """Remove a terminated sidecar's files after Windows releases log handles.
+
+    A process can exit before Windows releases its inherited file handle.
+    Retry a bounded number of times rather than leaking render workspaces or
+    obscuring a successful render with a transient WinError 32.
+    """
+    directory = Path(tempfile.mkdtemp(prefix="wan-comfy-", dir=folder))
+    try:
+        yield directory
+    finally:
+        for attempt in range(30):
+            try:
+                shutil.rmtree(directory)
+                break
+            except PermissionError:
+                if attempt == 29:
+                    raise
+                time.sleep(0.1)
+
+
+@contextmanager
 def comfy(folder, model):
     """One isolated input/output directory and GPU process per customer render.
 
@@ -105,8 +128,7 @@ def comfy(folder, model):
     entry = Path(os.getenv("WAN_COMFY_HOME", "/opt/ComfyUI")) / "main.py"
     if not entry.is_file():
         raise ValueError("Use the AutoClip GPU worker image for Wan generation.")
-    with tempfile.TemporaryDirectory(prefix="wan-comfy-", dir=folder) as d:
-        work = Path(d)
+    with transient_comfy_directory(folder) as work:
         # A JSON object is also a YAML mapping accepted by Comfy's extra path loader.
         paths = work / "volume.yaml"
         paths.write_text(
