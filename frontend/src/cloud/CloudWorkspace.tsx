@@ -1,10 +1,10 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { createHashRouter, Navigate, Outlet, RouterProvider, Link } from 'react-router-dom'
+import { createHashRouter, Navigate, RouterProvider, Link } from 'react-router-dom'
 import type { Session } from '@supabase/supabase-js'
 import { App } from '../App'
 import { CloudNewProject } from '../pages/NewProject'
 import { auth } from './client'
-import { CloudSessionContext, cloudDatabase, useCloudSession, type CloudProject, asError } from './CloudData'
+import { CloudSessionContext, cloudDatabase, useCloudSession, asError } from './CloudData'
 
 type Section='projects'|'library'|'profiles'|'upload'|'rewards'|'drive'|'dropbox'|'monitoring'|'settings'
 const titles:Record<Section,string>={
