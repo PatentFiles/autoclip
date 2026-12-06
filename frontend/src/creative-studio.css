@@ -1,7 +1,7 @@
 .v6-project {
-  width: min(100%, 1120px);
+  width: 100%;
   padding: clamp(18px, 3.4vh, 42px) clamp(0px, 1vw, 14px) 44px;
-  margin-inline: auto;
+  margin-inline: 0;
   display: grid;
   gap: 22px;
   min-width: 0;
@@ -194,4 +194,87 @@
     animation: none !important;
     transition: none !important;
   }
+}
+
+/* The project shell owns the full workspace, not a centered narrow form. */
+.v6-project-navigation {
+  display: grid;
+  grid-template-columns: minmax(195px, 1fr) auto minmax(195px, 1fr);
+  align-items: center;
+  column-gap: clamp(12px, 2vw, 35px);
+  border-bottom: 1px solid var(--ac-border);
+  min-width: 0;
+  padding: 0 0 12px;
+}
+.v6-project-navigation > .ac-start-header {
+  margin: 0;
+  min-width: 0;
+  align-items: center;
+}
+.v6-project-navigation .ac-start-header h1 {
+  font-size: clamp(24px, 2.7vw, 40px);
+  white-space: nowrap;
+}
+.v6-project-navigation .ac-start-header p {
+  font-size: 12px;
+  max-width: 310px;
+  line-height: 1.5;
+}
+.v6-project-navigation .v6-modes {
+  justify-content: center;
+  border-bottom: 0;
+  align-self: stretch;
+  flex-wrap: nowrap;
+}
+.v6-project-navigation .v6-modes button {
+  padding-inline: clamp(9px, 1vw, 18px);
+  white-space: nowrap;
+}
+.v6-project-navigation .v6-project-link {
+  justify-self: end;
+  white-space: nowrap;
+  padding: 10px 13px;
+  background: #242024;
+  border: 1px solid #494045;
+  border-radius: 8px;
+}
+.v6-project .v6-panel,
+.v6-project .v6-panel > .studio-page,
+.v6-project .v6-panel > .ac-feature-page {
+  width: 100%;
+  max-width: none;
+  margin-inline: 0;
+}
+.v6-project .mv-studio {
+  width: 100%;
+  max-width: none;
+  margin-inline: 0;
+}
+@media (max-width: 1250px) {
+  .v6-project-navigation {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 12px;
+  }
+  .v6-project-navigation .v6-modes {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-self: center;
+  }
+  .v6-project-navigation .v6-project-link { grid-column: 2; grid-row: 1; }
+}
+@media (max-width: 650px) {
+  .v6-project-navigation {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 12px;
+  }
+  .v6-project-navigation .v6-modes {
+    width: 100%;
+    justify-self: stretch;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .v6-project-navigation .v6-modes button {
+    white-space: normal;
+  }
+  .v6-project-navigation .ac-start-header p { font-size: 12px; }
+  .v6-project-navigation .v6-project-link { padding: 9px; }
 }

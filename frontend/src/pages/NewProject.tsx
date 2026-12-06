@@ -97,6 +97,7 @@ function ProjectModes({cloudMode=false}:{cloudMode?:boolean}) {
   }
   return (
     <div className="v6-project">
+      <div className="v6-project-navigation">
       <header className="ac-start-header">
         <div>
           <h1>
@@ -109,11 +110,6 @@ function ProjectModes({cloudMode=false}:{cloudMode?:boolean}) {
               : current.help}
           </p>
         </div>
-        <Link to="/projects" className="ac-start-link">
-          <Icon name="folder" size={16} />
-          My projects
-          <Icon name="arrowRight" size={14} />
-        </Link>
       </header>
       <div className="v6-modes" role="tablist" aria-label="Project type">
         {modes.map((m, i) => (
@@ -135,6 +131,12 @@ function ProjectModes({cloudMode=false}:{cloudMode?:boolean}) {
             <span>{m.title}</span>
           </button>
         ))}
+      </div>
+      <Link to="/projects" className="ac-start-link v6-project-link">
+        <Icon name="folder" size={16} />
+        My projects
+        <Icon name="arrowRight" size={14} />
+      </Link>
       </div>
       {modes.map((m) => (
         <section

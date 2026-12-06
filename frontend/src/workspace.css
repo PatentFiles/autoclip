@@ -518,3 +518,16 @@
   .ac-start-header h1 {font-size:40px;}
   .ac-source-card h2 {font-size:23px;}
 }
+
+/* Full-width media libraries use the entire workspace beside the sidebar. */
+.ac-main .ac-wide-library,
+.ac-main .studio-page.ac-wide-library,
+.ac-main .ac-feature-page.ac-wide-library {
+  width: 100%;
+  max-width: none;
+  margin-inline: 0;
+  min-width: 0;
+}
+.ac-wide-library .library-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
+}

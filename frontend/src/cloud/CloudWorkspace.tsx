@@ -108,7 +108,7 @@ function CloudSection({section}:{section:Section}){
     const {error:err}=await db.from('autoclip_projects').update({archived:value}).eq('id',id).eq('user_id',session.user.id)
     if(err)setError(err.message);else setRevision(n=>n+1)
   }
-  return <div className="studio-page">
+  return <div className={'studio-page'+(section==='library'?' ac-wide-library':'')}>
     <header className="ac-page-heading">
       <h1>{titles[section]}{section==='projects'?' ('+items.length+')':''}</h1>
       {(section==='projects'||section==='library')&&<Link to="/new" className="btn btn-primary">+ New project</Link>}

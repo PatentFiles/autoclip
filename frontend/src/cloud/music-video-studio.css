@@ -56,7 +56,7 @@
 .mv-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:14px}
 .mv-actions .btn{min-height:41px}
 .mv-preview{background:#161619}
-.mv-preview-frame{position:relative;display:grid;place-items:center;overflow:hidden;width:100%;max-height:75vh;min-height:250px;background:#0a090b;border:1px solid #373037;border-radius:10px}
+.mv-preview-frame{position:relative;display:grid;place-items:center;overflow:hidden;width:100%;min-height:250px;background:#0a090b;border:1px solid #373037;border-radius:10px}
 .mv-video{width:100%;height:100%;position:absolute;inset:0;object-fit:contain;background:#070709}
 .mv-preview-empty{text-align:center;display:flex;flex-direction:column;align-items:center;gap:14px;max-width:340px;padding:25px;color:#f0d4bc}
 .mv-preview-empty strong{letter-spacing:.18em;font-size:13px}

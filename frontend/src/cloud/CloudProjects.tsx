@@ -44,7 +44,7 @@ export function CloudProjectsPage(){
     else await refresh().catch(e=>setError(String(e)))
   }
   const filtered=projects.filter(p=>p.archived===archived&&p.title.toLowerCase().includes(search.trim().toLowerCase()))
-  return <div className="studio-page ac-feature-page ac-project-library">
+  return <div className="studio-page ac-feature-page ac-project-library ac-wide-library">
     <header className="ac-page-heading"><div><h1>My projects</h1><p>Reopen podcasts, short clips, scene animations and music videos. Covers live inside each project.</p></div>
       <Link className="btn btn-primary" to="/new">+ New project</Link></header>
     <div className="wc-buttons"><button className="btn btn-ghost" onClick={()=>setArchived(v=>!v)}>

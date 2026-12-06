@@ -90,7 +90,7 @@ function ClipShelf() {
     }
   }, [page, query, reload])
   return (
-    <section>
+    <section className="ac-wide-library">
       <div className="ac-page-heading">
         <h1>Clip library ({list.total})</h1>
         <Link className="btn btn-ghost" to="/new">
