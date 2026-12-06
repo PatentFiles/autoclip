@@ -324,7 +324,60 @@ function Keys({
   )
 }
 
+
+const tourContent: Record<Page, { title: string; summary: string; next: string }> = {
+  create: {
+    title: 'Create clips and videos',
+    summary: 'Start from a source video or a YouTube link, prepare short-form clips, or request a generated video, podcast edit, thumbnail or copy.',
+    next: 'Source uploads and media processing become available when the cloud API and rendering workers are deployed.',
+  },
+  jobs: {
+    title: 'My jobs',
+    summary: 'Your workspace will track processing, completed clips, exports and downloadable results.',
+    next: 'Private job history and downloads require a signed-in account and the deployed cloud API.',
+  },
+  billing: {
+    title: 'Plan & credits',
+    summary: 'Manage your plan, processing credits, storage allowance and billing from one place.',
+    next: 'Subscriptions and payments remain unavailable until verified server-side billing is deployed.',
+  },
+  keys: {
+    title: 'API keys',
+    summary: 'Connect supported AI providers to use your own provider account for compatible media operations.',
+    next: 'Provider credentials can only be saved once the encrypted backend vault is operational.',
+  },
+}
+
+function WebsiteTour({ page, onExit }: { page: Page; onExit: () => void }) {
+  const item = tourContent[page]
+  return (
+    <div className="wc-shell">
+      <nav aria-label="Website preview navigation">
+        {Object.entries(pages).map(([id, [icon, name]]) => (
+          <a key={id} href={'#' + id} aria-current={page === id ? 'page' : undefined}>
+            <Icon name={icon} />{name}
+          </a>
+        ))}
+      </nav>
+      <main>
+        <p className="wc-tour-eyebrow">Website preview · Processing features not live yet</p>
+        <h1>{item.title}</h1>
+        <section className="wc-form">
+          <p>{item.summary}</p>
+          <p>{item.next}</p>
+          <div className="wc-buttons">
+            <button className="wc-primary" onClick={onExit}>
+              {authConfigured ? 'Go to sign in' : 'Back to setup'}
+            </button>
+          </div>
+        </section>
+      </main>
+    </div>
+  )
+}
+
 export default function CloudApp() {
+  const [tour, setTour] = useState(false)
   const [page, setPage] = useState<Page>(selectedPage),
     [session, setSession] = useState<Session | null>(null),
     [loading, setLoading] = useState(true)
@@ -379,7 +432,9 @@ export default function CloudApp() {
           </button>
         )}
       </header>
-      {!authConfigured ? (
+      {tour || (session && !configured) ? (
+        <WebsiteTour page={page} onExit={() => setTour(false)} />
+      ) : !authConfigured ? (
         <main className="wc-gate">
           <h1>Connect Supabase authentication</h1>
           <p>
@@ -391,6 +446,7 @@ export default function CloudApp() {
             <br />
             VITE_SUPABASE_PUBLISHABLE_KEY
           </code>
+          <button onClick={() => setTour(true)}>Explore website preview</button>
         </main>
       ) : loading ? (
         <main className="wc-gate" role="status">
@@ -399,18 +455,9 @@ export default function CloudApp() {
       ) : !session ? (
         <main className="wc-gate">
           <SignIn />
+          <button onClick={() => setTour(true)}>Explore website without signing in</button>
         </main>
-      ) : !configured ? (
-        <main className="wc-gate">
-          <h1>Sign-in connected</h1>
-          <p>
-            Your Supabase session is ready. Rendering, uploads, credits and
-            billing stay disabled until the separate cloud API is deployed
-            over HTTPS and its URL is configured in Bolt.
-          </p>
-          <code>VITE_CLOUD_API_URL</code>
-        </main>
-      ) : (
+       ) : (
         <div className="wc-shell">
           <nav aria-label="Workspace">
             {Object.entries(pages).map(([id, [icon, name]]) => (

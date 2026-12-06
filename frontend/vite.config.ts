@@ -4,6 +4,10 @@ import { defineConfig } from 'vite'
 
 export default defineConfig(({ mode }) => ({
   plugins: [react(), tailwindcss()],
+  // Bolt provisions public VITE_ values in the workspace root .env.
+  // The Vite app runs from frontend/, so explicitly load that root .env.
+  // Vite values are embedded at build time, never read as runtime secrets.
+  envDir: '..',
   // A deliberate preview build never silently substitutes samples for live API data.
   // Define only this public flag; credentials must stay on the Python backend.
   define: mode === 'preview' ? { 'import.meta.env.VITE_PREVIEW_MODE': JSON.stringify('true') } : {},
