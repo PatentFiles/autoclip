@@ -155,3 +155,17 @@ https://github.com/PatentFiles/autoclip/actions/runs/47691796585
 This third cloud failure does not establish a failure in an actual
 production database, and does not grant evidence of a passing hosted cloud
 security test. A subsequent CI run must confirm it.
+
+Fourth hosted GitHub CI attempt (commit `963dc1e`):
+https://github.com/PatentFiles/autoclip/actions/runs/47692084618
+
+- Hosted cloud tests now launch the disposable PostgreSQL cluster with the
+  installed runner version and run **134 tests successfully**. The 11 tests
+  exercising genuine FFmpeg and FFprobe media paths failed only because the
+  cloud-security job lacked the `ffmpeg` system package. Three tests skipped
+  their optional external prerequisites. The workflow now installs FFmpeg and
+  the supporting Linux media libraries **without mocking or disabling tests**.
+- Authenticated mobile browser and real-media CI remain separate jobs. Their
+  success is not substituted for a complete CI run.
+- The follow-up FFmpeg installation requires verification in a new hosted CI
+  run. No claim of 100% passing CI is made until that run completes.

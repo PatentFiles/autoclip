@@ -151,7 +151,9 @@ jobs:
           # Use the local installed version for disposable RLS/migration
           # compatibility tests; production PostgreSQL 17 is also checked on
           # the authorized Windows PG17 test environment and via Supabase.
-          sudo apt-get install -y postgresql
+          # Real cloud/worker contract tests generate video and probe audio.
+          # Do not skip or mock FFmpeg-backed tests on the hosted runner.
+          sudo apt-get install -y postgresql ffmpeg libgl1 libegl1 libgles2 libglib2.0-0 libgomp1
           PG_BIN="$(find /usr/lib/postgresql -name initdb -type f | sort -V | tail -n 1)"
           test -x "$PG_BIN"
           "$PG_BIN" --version

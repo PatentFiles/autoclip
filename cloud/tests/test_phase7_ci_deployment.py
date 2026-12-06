@@ -32,7 +32,7 @@ def test_cloud_security_ci_imports_root_package_with_python_module():
     assert "uv run --no-sync pytest cloud/tests cloud/worker -q" not in ci
     # Latest hosted Ubuntu may ship PG18 without a PG17 apt package;
     # exercise the available disposable version and print it explicitly.
-    assert "sudo apt-get install -y postgresql" in ci
+    assert "sudo apt-get install -y postgresql ffmpeg" in ci
     assert "find /usr/lib/postgresql -name initdb -type f" in ci
     assert '"$PG_BIN" --version' in ci
 
