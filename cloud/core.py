@@ -144,8 +144,23 @@ def envelope(uid, provider, raw=None, blob=None):
 
 
 def rate_configured(cap):
+    """Never enable a company-funded model at a loss when cost guarding is on.
+
+    Measured provider cost and credit-net-revenue must use the SAME charge unit:
+    per output second, per started source minute, or per result.
+    """
     try:
-        rate = Decimal(os.getenv("CREDITS_" + cap.upper().replace("-", "_"), "0"))
-        return rate.is_finite() and rate > 0
-    except ArithmeticError:
+        suffix = cap.upper().replace("-", "_")
+        rate = Decimal(os.getenv("CREDITS_" + suffix, "0"))
+        if not rate.is_finite() or rate <= 0:
+            return False
+        if os.getenv("ENFORCE_UNIT_ECONOMICS", "0") != "1":
+            return True
+        cost = Decimal(os.environ["COST_USD_" + suffix])
+        revenue = Decimal(os.environ["NET_USD_PER_CREDIT"])
+        margin = Decimal(os.getenv("TARGET_GROSS_MARGIN", "0.60"))
+        return (cost.is_finite() and cost > 0 and revenue.is_finite() and revenue > 0
+                and margin.is_finite() and 0 <= margin < 1
+                and rate * revenue * (1 - margin) >= cost)
+    except (ArithmeticError, KeyError, ValueError):
         return False

@@ -274,7 +274,7 @@ def recognize(db, event):
                 raise ValueError("Subscription customer did not match invoice")
             if live.get("status") not in ("active", "trialing", "past_due", "canceled"):
                 return
-        store.grant(
+        newly_granted = store.grant(
             db,
             uid,
             source,
@@ -284,4 +284,9 @@ def recognize(db, event):
             payment_id=invoice_intent(obj),
             amount_paid=int(obj.get("amount_paid", 0)),
         )
+        # Only a verified first-cycle paid Stripe invoice may qualify a
+        # referral. Replayed invoices and renewals never award it again.
+        if newly_granted and obj.get("billing_reason") == "subscription_create":
+            from .referrals import reward_paid_referral
+            reward_paid_referral(db, uid)
         break

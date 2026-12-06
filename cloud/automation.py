@@ -1,0 +1,46 @@
+"""AutoClip's hosted lightweight scheduler (deploy as a separate, single replica).
+
+This does not run in the Bolt browser. Use a supervised, always-on worker so
+the queue advances even after users close their browsers.
+"""
+import argparse
+import logging
+import os
+import time
+
+from . import monitoring, publishing
+
+log = logging.getLogger("autoclip.automation")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="AutoClip social publisher and channel monitor")
+    parser.add_argument("--once", action="store_true", help="Process one scheduled cycle and exit")
+    parser.add_argument("--interval", type=int, default=60, help="Loop interval in seconds")
+    args = parser.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    if not os.getenv("DATABASE_URL"):
+        raise SystemExit("DATABASE_URL is not configured for the monitoring worker.")
+    while True:
+        try:
+            # Publishing is intentionally serialized by default to control traffic.
+            published = publishing.run_once()
+            if published:
+                log.info("Processed a scheduled YouTube queue item.")
+        except Exception:
+            log.exception("Publishing cycle failed; no automatic duplicate upload is started.")
+        try:
+            if os.getenv("YOUTUBE_DATA_API_KEY"):
+                result = monitoring.poll_once(limit=20)
+                if result["checked"] or result["errors"]:
+                    log.info("Monitoring checked %s channels and found %s new videos (%s errors)",
+                             result["checked"], result["new_videos"], result["errors"])
+        except Exception:
+            log.exception("Channel monitoring cycle failed.")
+        if args.once:
+            return
+        time.sleep(max(30, min(3600, args.interval)))
+
+
+if __name__ == "__main__":
+    main()

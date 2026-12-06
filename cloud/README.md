@@ -55,3 +55,103 @@ An interrupted submission with no trustworthy receipt enters `review`. It retain
 Install `cloud/requirements.txt` plus pytest in a test environment with PostgreSQL 14+ command-line tools on PATH. From repository root run `python -m pytest cloud/tests -q` as a normal user. These tests create a throwaway loopback database with a random password and a constrained API role, exercise row policies with two distinct customers, and simulate external provider responses. They do not use a real SaaS project, billing account, GPU or paid API key.
 
 Official references: [Supabase access control](https://supabase.com/docs/guides/storage/security/access-control), [RunPod endpoint requests](https://docs.runpod.io/serverless/endpoints/send-requests), [Stripe subscription webhooks](https://docs.stripe.com/billing/subscriptions/webhooks), [Higgsfield API](https://docs.higgsfield.ai), and [Bolt GitHub integration](https://support.bolt.new/integrations/git).
+
+## Website referrals, integrations, monitoring and social upload queue
+
+The December 6 database migrations add secure browser referral codes, read-only
+credit balances, per-user activity notifications, OAuth state and encrypted
+connection credentials, monitored channel uploads and a server-owned publishing
+queue. They are already applied to the AutoClip Supabase project. The deployed
+site must still be rebuilt with the new frontend commit.
+
+### Required deployment settings
+
+1. Deploy the existing FastAPI control plane as documented above, with a
+   restricted \`autoclip_backend\` Postgres login, Supabase credentials,
+   \`CREDENTIAL_KEK\`, \`WEB_ORIGIN\` set to your **actual published HTTPS
+   origin**, and \`CLOUD_API_PUBLIC_URL\` set to the **actual public HTTPS URL
+   of this API**. Set \`VITE_CLOUD_API_URL\` to the API URL in the Bolt/Vite
+   frontend build environment and redeploy.
+2. Configure Google Cloud OAuth Client ID and Secret. Register exactly:
+   \`https://YOUR-API/v1/integrations/oauth/callback\` as an authorized redirect.
+   Enable Drive and YouTube Data APIs. YouTube publishing requires the
+   \`youtube.upload\` authorization scope and associated Google verification
+   when applicable. Set \`GOOGLE_OAUTH_CLIENT_ID\`,
+   \`GOOGLE_OAUTH_CLIENT_SECRET\` and \`YOUTUBE_DATA_API_KEY\` in backend secrets.
+   The YouTube monitoring API key reads *public* channels; OAuth is used only
+   for the account owner's own uploading.
+3. Configure a Dropbox app with redirect URI
+   \`https://YOUR-API/v1/integrations/oauth/callback\`, permissions
+   \`files.metadata.read\` and (if uploading) \`files.content.read\`; add
+   \`DROPBOX_APP_KEY\` and \`DROPBOX_APP_SECRET\` to backend secrets. Drive
+   browsing uses least-privilege read-only scope. Tokens are never sent to
+   browser code, only encrypted in private Postgres.
+4. Set up a verified transactional sender and
+   \`RESEND_API_KEY\`, \`RESEND_FROM_EMAIL\`, \`INVITE_HASH_PEPPER\` to
+   send referral invitations automatically. Without it, the referral page
+   opens a draft in the user's own email application. Email invitations are
+   limited to five per request and 20 per user per rolling day.
+5. Run **one** continuously supervised \`python -m cloud.automation\` service
+   alongside the existing API and \`python -m cloud.dispatch\` render worker.
+   It checks enabled YouTube channels on an approximately 15-minute cadence
+   and advances scheduled private YouTube uploads. Run
+   \`python -m cloud.automation --once\` for a single manual cycle.
+   The first channel scan creates a baseline (no backlog notifications);
+   subsequent new public uploads create owner-only activity events. Pausing
+   a channel stops automatic checking. YouTube publishes privately by default;
+   ambiguous upload results are held for **manual review**, never blindly
+   retried. Schedules require finished, owner-scoped media exports.
+6. Configure Stripe recurring prices, webhook signing, actual credit grants,
+   measured company-funded capability rates and RunPod/OpenAI secrets using the
+   existing billing runbook. The browser cannot award credits or claim a paid
+   term. Verified *first-cycle paid* subscription invoices can grant referral
+   rewards exactly once: \`REFERRAL_REWARD_CREDITS=30\` is an initial
+   recommendation, credited **to both accounts** after a verified first
+   conversion, capped at five rewarded referrals per referrer in 30 days.
+   No free months are promised for unverified signups.
+
+### Recommended introductory retail plans (not live Stripe prices)
+
+Regular: **$12/month** (initial suggested allowance **150 credits**).
+Pro: **$25/month** (initial suggested allowance **500 credits**).
+Free: **$0**, project management and connection tools, no company-funded render.
+Set \`GRANT_REGULAR=150\`, \`GRANT_PRO=500\` only when calibrated against
+measured provider unit costs. Credit rates differ by action: a generated scene,
+a source video minute and a thumbnail are not equivalent units.
+The UI labels suggested rates separately from Stripe's actual checkout price
+and disables payment buttons until secure billing is reachable.
+
+**Cost gate**: set \`ENFORCE_UNIT_ECONOMICS=1\`, \`TARGET_GROSS_MARGIN=0.60\`,
+and \`NET_USD_PER_CREDIT\` equal to the *smallest* expected after-fee revenue
+per included credit across your Regular and Pro plans, allowing for fixed
+service/storage/transaction overhead. Benchmark the all-in direct provider cost
+of each unit and set its \`COST_USD_CAPABILITY\` (for example
+\`COST_USD_RUNPOD_CLIP\`). The company-funded capability remains unavailable
+unless \`credits_per_unit * net_usd_per_credit * (1 - margin) >= unit_cost\`.
+This guard defaults **off for backward-compatible test environments**, and
+must explicitly be enabled on production. Do not estimate the rate from the
+provider's theoretical lowest GPU hourly cost alone: include retries, media
+transfers, storage, egress and background preparation. Personal-API-key
+(BYOK) execution can be an alternative for expensive models. Set RunPod
+scale-to-zero, a worker maximum and independent cost alerts.
+
+Only YouTube uploads are implemented in this version. Instagram, TikTok,
+Facebook, Threads, X, Pinterest, Snapchat and LinkedIn are clearly presented
+in Social accounts but **disabled**, not falsely marked connected, until each
+platform's OAuth clients, publishing APIs, scopes and approval are configured.
+Likewise browsing Drive or Dropbox currently creates source/project drafts;
+ingesting remote media bytes into the GPU processing worker requires a
+separate import worker and validated provider file permissions.
+
+### Checks
+
+- \`npm run typecheck\`
+- \`npm run build:bolt\`
+- \`python -m pytest cloud/tests -q\`
+- Check \`GET /health\`, \`GET /v1/integrations/status\` with an authenticated
+  access token, \`GET /v1/account\`, and a Stripe *test-mode* invoice webhook.
+- Test OAuth in an allowlisted test account before permitting external users.
+  Verify a private Google/Dropbox connection, account disconnect, OAuth
+  expiry and token refresh, YouTube baseline/new upload checks, and ownership
+  isolation in Supabase. Do not turn on public/automatic third-party posting
+  until platform/API review and real end-to-end tests have passed.

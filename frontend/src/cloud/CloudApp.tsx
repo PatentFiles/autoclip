@@ -16,6 +16,11 @@ import { CloudWorkspace } from './CloudWorkspace'
 import './navigation.css'
 import './cloud.css'
 
+// Preserve a referral across email verification and Google OAuth redirects.
+const incomingReferral = new URLSearchParams(location.search).get('ref')
+if (incomingReferral && /^[a-f0-9]{16}$/.test(incomingReferral)) {
+  sessionStorage.setItem('autoclip_pending_referral', incomingReferral)
+}
 type Page = 'create' | 'jobs' | 'billing' | 'keys'
 const pages: Record<Page, [string, string]> = {
   create: ['createFilm', 'Create'],

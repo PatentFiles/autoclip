@@ -3,6 +3,11 @@ import { createHashRouter, Navigate, RouterProvider, Link } from 'react-router-d
 import type { Session } from '@supabase/supabase-js'
 import { App } from '../App'
 import { CloudNewProject } from '../pages/NewProject'
+import { CloudBillingPage } from './CloudAccount'
+import { CloudReferralsPage } from './CloudReferrals'
+import { CloudIntegrationsPage } from './CloudIntegrations'
+import { CloudMonitoringPage } from './CloudMonitoring'
+import { CloudPublishingPage } from './CloudPublishing'
 import { auth } from './client'
 import { CloudSessionContext, cloudDatabase, useCloudSession, asError } from './CloudData'
 
@@ -36,7 +41,16 @@ function CloudLayout(){
     void load()
     return ()=>{active=false}
   },[session.user.id])
+  useEffect(() => {
+    const code = sessionStorage.getItem('autoclip_pending_referral')
+    if (!code || !/^[a-f0-9]{16}$/.test(code)) return
+    void dbClaimReferral(code)
+  }, [session.user.id])
   return <App cloudMode cloudLabel={label} onCloudSignOut={()=>{void auth?.auth.signOut()}}/>
+}
+async function dbClaimReferral(code: string) {
+  const { data, error } = await cloudDatabase().rpc('autoclip_claim_referral',{p_code:code})
+  if (!error && data !== 'sign_in_required') sessionStorage.removeItem('autoclip_pending_referral')
 }
 function CloudSection({section}:{section:Section}){
   const session=useCloudSession(),db=cloudDatabase()
@@ -101,6 +115,7 @@ function CloudSection({section}:{section:Section}){
       <form onSubmit={save} className="wc-buttons"><input required maxLength={200} placeholder={section==='monitoring'?'Channel handle':section==='profiles'?'Artist name':'Campaign name'} value={name} onChange={e=>setName(e.target.value)}/>
         <button className="btn btn-primary" disabled={!name.trim()}>Save</button></form>
     </section>}
+    {section==='profiles' && <section className="ac-panel ac-form"><h2>Connected accounts</h2><p>Manage file storage and social publishers from one place.</p><div className="wc-buttons"><Link className="btn btn-primary" to="/integrations">Cloud storage</Link><Link className="btn btn-ghost" to="/socials">Social accounts</Link></div></section>}
     {error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
     {loading?<div className="ac-empty-state">Loading workspace…</div>:items.length?
       <section className="ac-panel ac-form">
@@ -123,7 +138,15 @@ const router=createHashRouter([{
   path:'/',element:<CloudLayout/>,children:[
     {index:true,element:<Navigate to="/new" replace/>},
     {path:'new',element:<CloudNewProject/>},
-    ...(['projects','library','profiles','upload','rewards','drive','dropbox','monitoring','settings'] as Section[])
+    {path:'billing',element:<CloudBillingPage/>},
+    {path:'referrals',element:<CloudReferralsPage/>},
+    {path:'integrations',element:<CloudIntegrationsPage/>},
+    {path:'socials',element:<CloudIntegrationsPage initialTab="social"/>},
+    {path:'drive',element:<CloudIntegrationsPage/>},
+    {path:'dropbox',element:<CloudIntegrationsPage/>},
+    {path:'monitoring',element:<CloudMonitoringPage/>},
+    {path:'upload',element:<CloudPublishingPage/>},
+    ...(['projects','library','profiles','rewards','settings'] as Section[])
       .map(section=>({path:section,element:<CloudSection section={section}/> })),
     {path:'*',element:<Navigate to="/new" replace/>}
   ]

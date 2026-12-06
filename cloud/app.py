@@ -9,11 +9,11 @@ from uuid import UUID, uuid4
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, SecretStr
 
-from . import billing, gateway, store
+from . import billing, gateway, store, integrations, monitoring, referrals, publishing
 from .core import CAPS, PRODUCTS, SECRET_ENV, Order, envelope, live_tier, quote, rate_configured
 from .production import build_router
 
@@ -171,6 +171,47 @@ async def webhook(request: Request):
     with store.connection() as db:
         billing.recognize(db, event)
     return {"received": True}
+
+
+@app.get("/v1/integrations/status")
+def integration_status(uid: UUID = Depends(user)):
+    return integrations.status()
+
+
+@app.post("/v1/integrations/{provider}/authorize")
+def integration_authorize(provider: str, uid: UUID = Depends(user)):
+    return integrations.start_authorization(uid, provider)
+
+
+@app.get("/v1/integrations/oauth/callback")
+def integration_callback(state: str, code: str | None = None, error: str | None = None):
+    destination = integrations.finish_authorization(state, code, error)
+    return RedirectResponse(destination, status_code=303)
+
+
+@app.delete("/v1/integrations/{provider}")
+def integration_disconnect(provider: str, uid: UUID = Depends(user)):
+    return integrations.disconnect(uid, provider)
+
+
+@app.get("/v1/integrations/{provider}/files")
+def integration_files(provider: str, cursor: str | None = None, uid: UUID = Depends(user)):
+    return integrations.list_files(uid, provider, cursor)
+
+
+@app.post("/v1/channels/{channel_id}/scan")
+def channel_scan(channel_id: UUID, uid: UUID = Depends(user)):
+    return monitoring.scan(uid, channel_id)
+
+
+@app.post("/v1/referrals/invite")
+def referral_invite(data: referrals.Invitations, uid: UUID = Depends(user)):
+    return referrals.send_invitations(uid, data.emails)
+
+
+@app.post("/v1/publishing/youtube/schedule", status_code=202)
+def schedule_youtube_upload(data: publishing.PublishRequest, uid: UUID = Depends(user)):
+    return publishing.schedule(uid, data)
 
 
 class Upload(BaseModel):
