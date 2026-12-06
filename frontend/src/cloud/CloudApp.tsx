@@ -348,7 +348,7 @@ const tourContent: Record<Page, { title: string; summary: string; next: string }
   },
 }
 
-function WebsiteTour({ page, onExit }: { page: Page; onExit: () => void }) {
+function WebsiteTour({ page, onExit, hasSession }: { page: Page; onExit: () => void; hasSession: boolean }) {
   const item = tourContent[page]
   return (
     <div className="wc-shell">
@@ -365,11 +365,13 @@ function WebsiteTour({ page, onExit }: { page: Page; onExit: () => void }) {
         <section className="wc-form">
           <p>{item.summary}</p>
           <p>{item.next}</p>
-          <div className="wc-buttons">
-            <button className="wc-primary" onClick={onExit}>
-              {authConfigured ? 'Go to sign in' : 'Back to setup'}
-            </button>
-          </div>
+          {!hasSession && (
+            <div className="wc-buttons">
+              <button className="wc-primary" onClick={onExit}>
+                {authConfigured ? 'Go to sign in' : 'Back to setup'}
+              </button>
+            </div>
+          )}
         </section>
       </main>
     </div>
@@ -433,7 +435,7 @@ export default function CloudApp() {
         )}
       </header>
       {tour || (session && !configured) ? (
-        <WebsiteTour page={page} onExit={() => setTour(false)} />
+        <WebsiteTour page={page} hasSession={!!session} onExit={() => setTour(false)} />
       ) : !authConfigured ? (
         <main className="wc-gate">
           <h1>Connect Supabase authentication</h1>

@@ -18,7 +18,8 @@
 
 - Architecture: Supabase (auth + Postgres with RLS) + Python cloud control plane + GPU worker (RunPod) + Vite frontend.
 - Env var convention: frontend uses `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` (newer "publishable key" naming; do not revert to `VITE_SUPABASE_ANON_KEY`).
-- Vite reads the public frontend settings from `frontend/.env`; a root `.env` alone does not populate the cloud frontend. Keep `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in the Bolt frontend env file, not server-only Secrets. Never expose a service-role or other private API key under `VITE_`.
+- Vite is configured with `envDir: '..'`, so the repo-root `.env` in Bolt is the source for the public frontend `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. Restart Bolt preview or rebuild after changing it. Never expose a service-role or other private API key under `VITE_`.
+- The hosted interface provides a clearly labeled public navigation preview while the cloud API is unconfigured. Processing, purchases and private user data do not run in this mode.
 - Bolt Publish uses root `npm run build`, now creating hosted `dist/index.html` while preserving desktop static assets; `npm run build:cloud` still outputs `frontend/dist` for a separate host.
 - Example/template files exist for setup docs: frontend public env example and server-side secrets list (project URL, publishable key, service key, RunPod endpoint).
 - Migrations applied on live DB: accounts, credits, jobs, media storage — all with RLS enabled. Verify RLS policies before adding tables.
