@@ -11,6 +11,7 @@ from uuid import UUID
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+from . import pricing
 
 
 @dataclass(frozen=True)
@@ -45,7 +46,7 @@ SECRET_ENV = {
     "anthropic": "ANTHROPIC_API_KEY",
     "gemini": "GEMINI_API_KEY",
 }
-PRODUCTS = ("regular", "pro", "topup")
+PRODUCTS = tuple(p["id"] for p in pricing.plans() + pricing.packs() if p["id"] != "free") + ("topup",)  # Legacy top-up for old webhook receipts
 
 
 def live_tier(account, now):
@@ -113,7 +114,7 @@ def production_surcharge(order, production=None):
         or not any(k in production for k in ("intro", "outro", "music"))
     ):
         return 0
-    return max(0, int(os.getenv("CREDITS_RUNPOD_PRODUCTION") or 0))
+    return max(0, int(os.getenv("CREDITS_RUNPOD_PRODUCTION") or pricing.catalog()["production_surcharge"]))
 
 
 def quote(order, production=None):
@@ -121,7 +122,7 @@ def quote(order, production=None):
     if order.funding == "byok":
         return 0
     name = "CREDITS_" + order.capability.upper().replace("-", "_")
-    rate = Decimal(os.getenv(name, "0"))
+    rate = pricing.rate(order.capability)
     if not rate.is_finite() or rate <= 0:
         raise ValueError("Company pricing has not been configured")
     units = order.seconds if CAPS[order.capability].maximum > 1 else 1
@@ -144,23 +145,5 @@ def envelope(uid, provider, raw=None, blob=None):
 
 
 def rate_configured(cap):
-    """Never enable a company-funded model at a loss when cost guarding is on.
-
-    Measured provider cost and credit-net-revenue must use the SAME charge unit:
-    per output second, per started source minute, or per result.
-    """
-    try:
-        suffix = cap.upper().replace("-", "_")
-        rate = Decimal(os.getenv("CREDITS_" + suffix, "0"))
-        if not rate.is_finite() or rate <= 0:
-            return False
-        if os.getenv("ENFORCE_UNIT_ECONOMICS", "0") != "1":
-            return True
-        cost = Decimal(os.environ["COST_USD_" + suffix])
-        revenue = Decimal(os.environ["NET_USD_PER_CREDIT"])
-        margin = Decimal(os.getenv("TARGET_GROSS_MARGIN", "0.60"))
-        return (cost.is_finite() and cost > 0 and revenue.is_finite() and revenue > 0
-                and margin.is_finite() and 0 <= margin < 1
-                and rate * revenue * (1 - margin) >= cost)
-    except (ArithmeticError, KeyError, ValueError):
-        return False
+    """Check the measured cost against the lowest net retail credit yield."""
+    return pricing.cost_guard(cap)

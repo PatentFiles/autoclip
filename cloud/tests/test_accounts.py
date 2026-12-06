@@ -135,7 +135,7 @@ def test_webhooks_signed_and_deduplicated(tenants, monkeypatch):
         with pytest.raises(HTTPException):
             billing.verify_signature(altered, f"t={ts},v1={sig}", now=now)
     monkeypatch.setenv("STRIPE_PRICE_PRO", "price_pro")
-    monkeypatch.setenv("GRANT_PRO", "200")
+    monkeypatch.setenv("GRANT_PRO", "500")
     cust = "cus_" + a.hex
     event = {
         "type": "invoice.paid",
@@ -164,7 +164,7 @@ def test_webhooks_signed_and_deduplicated(tenants, monkeypatch):
         billing.recognize(db, event)
         billing.recognize(db, event)
         acct = store.account(db, a)
-        assert acct["credits_available"] == 220 and acct["tier"] == "pro"
+        assert acct["credits_available"] == 520 and acct["tier"] == "pro"
 
 
 def test_paid_submit_lost_receipt_is_not_replayed(tenants, monkeypatch):

@@ -110,16 +110,26 @@ site must still be rebuilt with the new frontend commit.
    conversion, capped at five rewarded referrals per referrer in 30 days.
    No free months are promised for unverified signups.
 
-### Recommended introductory retail plans (not live Stripe prices)
+### Transparent customer pricing and credits
 
-Regular: **$12/month** (initial suggested allowance **150 credits**).
-Pro: **$25/month** (initial suggested allowance **500 credits**).
-Free: **$0**, project management and connection tools, no company-funded render.
-Set \`GRANT_REGULAR=150\`, \`GRANT_PRO=500\` only when calibrated against
-measured provider unit costs. Credit rates differ by action: a generated scene,
-a source video minute and a thumbnail are not equivalent units.
-The UI labels suggested rates separately from Stripe's actual checkout price
-and disables payment buttons until secure billing is reachable.
+The authoritative plan, pack and processing-action catalog is in
+\`catalog/pricing.json\`. The frontend imports it for display; the backend
+reads the same catalog for entitlements, per-job quotes and webhook grants.
+The site displays Free ($0), Regular ($12/200 credits), Pro ($25/500 credits),
+Business ($100/2,100 credits), Enterprise Launch ($499/11,000),
+Agency ($1,199/28,500) and Network ($2,999/78,000).
+The five one-time packs are $9/100, $19/300, $45/800,
+$99/2,000 and $229/5,000. Packs require active paid subscriptions.
+
+Standard clipping costs 1 processing credit per started source minute;
+podcasts 2 per source minute; AI copy 1/result; thumbnails 10/image;
+and AI-generated video 20/output second. Premium GPU/model actions are not
+enabled without verified model access and cost benchmarking. The enterprise
+estimator calculates expected credit consumption and persists authenticated
+sales inquiries without charging or changing customer permissions.
+Payment buttons remain disabled until a matching verified Stripe Price ID and
+secure hosted billing API are deployed. All enterprise checkout is quote-first
+unless explicitly enabled by the operator after an agreed contract.
 
 **Cost gate**: set \`ENFORCE_UNIT_ECONOMICS=1\`, \`TARGET_GROSS_MARGIN=0.60\`,
 and \`NET_USD_PER_CREDIT\` equal to the *smallest* expected after-fee revenue

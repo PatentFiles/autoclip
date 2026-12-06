@@ -13,7 +13,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, SecretStr
 
-from . import billing, gateway, store, integrations, monitoring, referrals, publishing
+from . import billing, gateway, store, integrations, monitoring, referrals, publishing, pricing
 from .core import CAPS, PRODUCTS, SECRET_ENV, Order, envelope, live_tier, quote, rate_configured
 from .production import build_router
 
@@ -54,6 +54,12 @@ def health():
     return {"status": "ok", "service": "autoclip-cloud"}
 
 
+@app.get("/v1/catalog")
+def get_catalog():
+    """Public retail terms, never secret provider prices or keys."""
+    return pricing.public_catalog()
+
+
 @app.get("/v1/account")
 def get_account(uid: UUID = Depends(user)):
     with store.connection() as db:
@@ -68,25 +74,10 @@ def get_account(uid: UUID = Depends(user)):
         "credits_available": row["credits_available"],
         "credits_reserved": row["credits_reserved"],
         "credit_debt": row["credit_debt"],
-        "offers": [
-            {
-                "id": p,
-                "credits": int(os.getenv("GRANT_" + p.upper()) or 0),
-                **(
-                    {
-                        "storage_gib": int(
-                            os.getenv(p.upper() + "_STORAGE_GIB", "10" if p == "regular" else "50")
-                        ),
-                        "parallel": int(
-                            os.getenv(p.upper() + "_PARALLEL", "2" if p == "regular" else "8")
-                        ),
-                    }
-                    if p != "topup"
-                    else {}
-                ),
-            }
-            for p in PRODUCTS
-        ],
+        # The displayed offer must agree with the verified Stripe grant.
+        "offers": pricing.plans() + pricing.packs(),
+        "pricing": pricing.public_catalog(),
+        "current_allowance": pricing.plan(live_tier(row, datetime.now(UTC))),
         "providers": [k["provider"] for k in keys],
         "capabilities": [
             {

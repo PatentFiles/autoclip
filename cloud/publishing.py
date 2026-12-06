@@ -12,13 +12,14 @@ import httpx
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
-from . import gateway, integrations, store
+from . import gateway, integrations, store, pricing
 from .core import live_tier
 
 log = logging.getLogger("autoclip.publisher")
 CHUNK_SIZE = 8 * 1024 * 1024
 MAX_VIDEO_BYTES = 1024 * 1024 * 1024
-CAPS = {"free": 1, "regular": 10, "pro": 50}
+# Publishing caps scale with the subscription, independent of included GPU credits.
+CAPS = {p["id"]: max(1, p["parallel"] * 5) for p in pricing.plans()}
 
 
 class PublishRequest(BaseModel):

@@ -1,0 +1,274 @@
+{
+  "version": "2026-12-06",
+  "currency": "USD",
+  "explanation": "AutoClip processing credits are NOT OpenAI token counts. Credit charges are per operation. We quote and reserve before each company-funded job. Failed jobs release reserved credits; real provider consumption is metered separately.",
+  "rollover": "Unused processing credits carry forward in the account balance; an active paid subscription is required to use processing credits. Top-ups do not activate a free account.",
+  "monthly": [
+    {
+      "id": "free",
+      "name": "Free",
+      "price_usd": 0,
+      "credits": 0,
+      "storage_gib": 1,
+      "parallel": 0,
+      "monitored_channels": 3,
+      "byok_daily": 0,
+      "description": "Organize and edit your own projects without included paid AI or GPU processing.",
+      "features": [
+        "Cloud project workspace and editing tools",
+        "Manual clip review and timeline editing",
+        "Link available storage and social accounts",
+        "Up to 3 public YouTube channels to track",
+        "No company-funded AI or GPU processing"
+      ]
+    },
+    {
+      "id": "regular",
+      "name": "Regular",
+      "price_usd": 12,
+      "credits": 200,
+      "storage_gib": 10,
+      "parallel": 2,
+      "monitored_channels": 10,
+      "byok_daily": 100,
+      "description": "A weekly workflow for a creator starting to publish consistently.",
+      "features": [
+        "200 processing credits every billing cycle",
+        "Up to 200 source minutes of standard clipping",
+        "10 GB cloud storage and 2 processing jobs at a time",
+        "Track up to 10 public YouTube channels",
+        "Use personal AI keys on supported paid routes",
+        "YouTube publishing when its integration is connected"
+      ]
+    },
+    {
+      "id": "pro",
+      "name": "Pro",
+      "price_usd": 25,
+      "credits": 500,
+      "storage_gib": 50,
+      "parallel": 4,
+      "monitored_channels": 30,
+      "byok_daily": 300,
+      "description": "More processing room for daily short-form publishing.",
+      "features": [
+        "500 processing credits every billing cycle",
+        "Up to 500 source minutes of standard clipping",
+        "50 GB cloud storage and 4 simultaneous jobs",
+        "Track up to 30 public YouTube channels",
+        "Everything in Regular, including supported integrations",
+        "Scheduled publishing via connected YouTube accounts"
+      ]
+    },
+    {
+      "id": "business",
+      "name": "Business",
+      "price_usd": 100,
+      "credits": 2100,
+      "storage_gib": 200,
+      "parallel": 8,
+      "monitored_channels": 100,
+      "byok_daily": 800,
+      "description": "For busy creators, production studios and small marketing teams.",
+      "features": [
+        "2,100 processing credits every billing cycle",
+        "Up to 2,100 source minutes of standard clipping",
+        "200 GB cloud storage and 8 simultaneous jobs",
+        "Track up to 100 public YouTube channels",
+        "All Pro tools and supported integrations",
+        "Additional credits available via packs"
+      ]
+    },
+    {
+      "id": "enterprise_launch",
+      "name": "Enterprise Launch",
+      "price_usd": 499,
+      "credits": 11000,
+      "storage_gib": 500,
+      "parallel": 12,
+      "monitored_channels": 250,
+      "byok_daily": 2500,
+      "description": "For agencies managing multiple brands and demanding production schedules.",
+      "features": [
+        "11,000 processing credits per billing cycle",
+        "Up to 11,000 source minutes of clipping",
+        "500 GB storage and 12 simultaneous jobs",
+        "Track up to 250 public YouTube channels",
+        "Agency-scale volume within provider quotas",
+        "Sales-supported onboarding and custom quotes"
+      ]
+    },
+    {
+      "id": "enterprise_agency",
+      "name": "Enterprise Agency",
+      "price_usd": 1199,
+      "credits": 28500,
+      "storage_gib": 1500,
+      "parallel": 24,
+      "monitored_channels": 500,
+      "byok_daily": 6000,
+      "description": "For larger agencies running high-volume campaign operations.",
+      "features": [
+        "28,500 processing credits per billing cycle",
+        "Up to 28,500 source minutes of clipping",
+        "1.5 TB storage and 24 simultaneous jobs",
+        "Track up to 500 public YouTube channels",
+        "Custom onboarding and capacity planning",
+        "Additional API quota and throughput review required"
+      ]
+    },
+    {
+      "id": "enterprise_network",
+      "name": "Enterprise Network",
+      "price_usd": 2999,
+      "credits": 78000,
+      "storage_gib": 4000,
+      "parallel": 40,
+      "monitored_channels": 1000,
+      "byok_daily": 12000,
+      "description": "For multi-brand networks and high-volume content operations.",
+      "features": [
+        "78,000 processing credits per billing cycle",
+        "Up to 78,000 source minutes of clipping",
+        "4 TB storage and 40 simultaneous jobs",
+        "Track up to 1,000 public YouTube channels",
+        "Dedicated capacity and platform quota planning",
+        "Custom integrations and service terms by agreement"
+      ]
+    }
+  ],
+  "packs": [
+    {
+      "id": "pack_100",
+      "name": "Starter boost",
+      "price_usd": 9,
+      "credits": 100
+    },
+    {
+      "id": "pack_300",
+      "name": "Creator boost",
+      "price_usd": 19,
+      "credits": 300
+    },
+    {
+      "id": "pack_800",
+      "name": "Studio boost",
+      "price_usd": 45,
+      "credits": 800
+    },
+    {
+      "id": "pack_2000",
+      "name": "Agency boost",
+      "price_usd": 99,
+      "credits": 2000
+    },
+    {
+      "id": "pack_5000",
+      "name": "Volume boost",
+      "price_usd": 229,
+      "credits": 5000
+    }
+  ],
+  "rates": [
+    {
+      "capability": "runpod-clip",
+      "label": "Standard clipping",
+      "credits_per_unit": 1,
+      "unit": "source minute",
+      "unit_kind": "started_minute",
+      "example": "60-minute source costs 60 credits."
+    },
+    {
+      "capability": "runpod-podcast",
+      "label": "Podcast processing",
+      "credits_per_unit": 2,
+      "unit": "source minute",
+      "unit_kind": "started_minute",
+      "example": "60-minute recording costs 120 credits."
+    },
+    {
+      "capability": "openai-copy",
+      "label": "AI-written titles, captions or descriptions",
+      "credits_per_unit": 1,
+      "unit": "result",
+      "unit_kind": "result",
+      "example": "1 set of AI copy costs 1 credit."
+    },
+    {
+      "capability": "anthropic-copy",
+      "label": "AI-written copy (Claude)",
+      "credits_per_unit": 1,
+      "unit": "result",
+      "unit_kind": "result",
+      "example": "Subject to provider readiness and model cost."
+    },
+    {
+      "capability": "gemini-copy",
+      "label": "AI-written copy (Gemini)",
+      "credits_per_unit": 1,
+      "unit": "result",
+      "unit_kind": "result",
+      "example": "Subject to provider readiness and model cost."
+    },
+    {
+      "capability": "openai-thumbnail",
+      "label": "AI thumbnail generation",
+      "credits_per_unit": 10,
+      "unit": "image",
+      "unit_kind": "result",
+      "example": "1 thumbnail costs 10 credits."
+    },
+    {
+      "capability": "openai-thumbnail-edit",
+      "label": "AI thumbnail editing",
+      "credits_per_unit": 10,
+      "unit": "image",
+      "unit_kind": "result",
+      "example": "1 edited thumbnail costs 10 credits."
+    },
+    {
+      "capability": "runpod-video",
+      "label": "Generated AI video",
+      "credits_per_unit": 20,
+      "unit": "output second",
+      "unit_kind": "output_second",
+      "example": "A 5-second generated video costs 100 credits; availability subject to GPU benchmarks."
+    },
+    {
+      "capability": "runpod-scene",
+      "label": "Animated scene generation",
+      "credits_per_unit": 20,
+      "unit": "output second",
+      "unit_kind": "output_second",
+      "example": "A 5-second animated scene costs 100 credits; availability subject to GPU benchmarks."
+    },
+    {
+      "capability": "higgsfield-video",
+      "label": "Third-party AI video",
+      "credits_per_unit": 20,
+      "unit": "output second",
+      "unit_kind": "output_second",
+      "example": "Only available when the model's actual cost meets the operator margin gate."
+    },
+    {
+      "capability": "higgsfield-edit",
+      "label": "Third-party AI video editing",
+      "credits_per_unit": 20,
+      "unit": "output second",
+      "unit_kind": "output_second",
+      "example": "Only available when the model's actual cost meets the operator margin gate."
+    }
+  ],
+  "production_surcharge": 10,
+  "enterprise_note": "Enterprise prices are indicative monthly tiers. Provider limits, throughput, storage, quotas, custom integrations, support and service agreements are confirmed before activation.",
+  "cost_model": {
+    "serverless_low_vram_gpu_usd_per_hour": 0.75,
+    "serverless_rtx4090_usd_per_hour": 1.34,
+    "target_gpu_seconds_per_source_minute": 45,
+    "overhead_usd_per_clip_minute": 0.0035,
+    "stripe_percentage": 0.029,
+    "stripe_fixed_usd": 0.3,
+    "minimum_target_gross_margin": 0.6,
+    "supabase_overage_storage_usd_per_gb_month": 0.0213
+  }
+}

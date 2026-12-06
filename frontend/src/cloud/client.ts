@@ -1,4 +1,5 @@
 import { createClient, type Session } from '@supabase/supabase-js'
+import catalog from '../../../catalog/pricing.json'
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL?.trim()
 const publishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim()
@@ -52,6 +53,8 @@ export type Account = {
     storage_gib?: number
     parallel?: number
   }[]
+  pricing?: Pick<typeof catalog, 'monthly'|'packs'|'rates'|'version'|'currency'|'production_surcharge'|'explanation'|'rollover'|'enterprise_note'>
+  current_allowance?: (typeof catalog.monthly)[number]
 }
 export type Job = {
   id: string

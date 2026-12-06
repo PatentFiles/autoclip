@@ -9,17 +9,24 @@ from datetime import UTC, datetime
 import httpx
 from fastapi import HTTPException
 
-from . import store
+from . import store, pricing
 from .core import PRODUCTS
 
 
 def enabled(product):
-    return product in PRODUCTS and bool(
-        os.getenv("STRIPE_API_KEY")
-        and os.getenv("STRIPE_WEBHOOK_SECRET")
-        and os.getenv("STRIPE_PRICE_" + product.upper())
-        and int(os.getenv("GRANT_" + product.upper()) or 0) > 0
-    )
+    if product not in PRODUCTS:
+        return False
+    # Enterprise always starts with a quote and explicit approval.
+    if product.startswith("enterprise_") and os.getenv("ALLOW_ENTERPRISE_SELF_CHECKOUT") != "1":
+        return False
+    if not (os.getenv("STRIPE_API_KEY") and os.getenv("STRIPE_WEBHOOK_SECRET")
+            and os.getenv("STRIPE_PRICE_" + product.upper())):
+        return False
+    if product == "topup":
+        return int(os.getenv("GRANT_TOPUP") or 0) > 0
+    offer = pricing.product(product)
+    # The operator cannot configure a grant that contradicts the advertised plan.
+    return bool(offer and int(os.getenv("GRANT_" + product.upper(), str(offer["credits"]))) == offer["credits"])
 
 
 def stripe(method, route, *, data=None, idem=None):
@@ -40,9 +47,23 @@ def stripe(method, route, *, data=None, idem=None):
 def checkout(db, uid, product, rid):
     if not enabled(product):
         raise HTTPException(409, "This checkout item is not enabled.")
+    # Verify live Stripe Price against the catalog before opening Checkout.
+    # Never charge a different amount, term or currency than the page advertised.
+    if product != "topup":
+        offer = pricing.product(product)
+        price = stripe("GET", "prices/" + os.environ["STRIPE_PRICE_" + product.upper()])
+        is_monthly = pricing.is_subscription(product)
+        cadence = price.get("recurring") or {}
+        if (price.get("active") is not True
+            or price.get("currency") != "usd"
+            or price.get("unit_amount") != offer["price_usd"] * 100
+            or (cadence.get("interval") == "month") != is_monthly
+            or (is_monthly and cadence.get("interval_count", 1) != 1)
+            or (not is_monthly and cadence)):
+            raise HTTPException(409, "Stripe Price does not match the published catalog.")
     account = store.account(db, uid, True)
     now = datetime.now(UTC)
-    if product == "topup":
+    if product == "topup" or pricing.is_pack(product):
         if not account["paid_until"] or account["paid_until"] <= now:
             raise HTTPException(402, "Top-ups require an active plan.")
     elif account["paid_until"] and account["paid_until"] > now:
@@ -69,7 +90,7 @@ def checkout(db, uid, product, rid):
     base = os.environ["WEB_ORIGIN"].rstrip("/")
     data = {
         "customer": customer,
-        "mode": "payment" if product == "topup" else "subscription",
+        "mode": "payment" if (product == "topup" or pricing.is_pack(product)) else "subscription",
         "line_items[0][price]": os.environ["STRIPE_PRICE_" + product.upper()],
         "line_items[0][quantity]": "1",
         "client_reference_id": str(uid),
@@ -226,20 +247,23 @@ def recognize(db, event):
         if obj.get("mode") != "payment" or obj.get("payment_status") != "paid":
             return
         items = stripe("GET", f"checkout/sessions/{obj['id']}/line_items?limit=100")["data"]
-        if (
-            len(items) == 1
-            and items[0]["price"]["id"] == os.getenv("STRIPE_PRICE_TOPUP")
-            and items[0].get("quantity") == 1
-        ):
-            store.grant(
-                db,
-                uid,
-                "topup:" + obj["id"],
-                int(os.environ["GRANT_TOPUP"]),
-                "topup",
-                payment_id=obj.get("payment_intent"),
-                amount_paid=int(obj.get("amount_total", 0)),
+        if len(items) == 1 and items[0].get("quantity") == 1:
+            paid_price = items[0]["price"]["id"]
+            matching = next(
+                (p["id"] for p in pricing.packs()
+                 if enabled(p["id"]) and os.getenv("STRIPE_PRICE_" + p["id"].upper()) == paid_price),
+                None,
             )
+            if not matching and paid_price == os.getenv("STRIPE_PRICE_TOPUP") and enabled("topup"):
+                matching = "topup"  # Legacy packs already bought by users.
+            if matching:
+                units = (int(os.environ["GRANT_TOPUP"]) if matching == "topup"
+                         else pricing.product(matching)["credits"])
+                store.grant(
+                    db, uid, "pack:" + obj["id"], units, matching,
+                    payment_id=obj.get("payment_intent"),
+                    amount_paid=int(obj.get("amount_total", 0)),
+                )
         return
     # Credit full cycles only. Portal changes should take effect at the next renewal.
     if (
@@ -257,7 +281,7 @@ def recognize(db, event):
         product = next(
             (
                 p
-                for p in ("regular", "pro")
+                for p in (item["id"] for item in pricing.plans() if item["price_usd"] > 0)
                 if os.getenv("STRIPE_PRICE_" + p.upper()) == price and price
             ),
             None,
@@ -278,7 +302,7 @@ def recognize(db, event):
             db,
             uid,
             source,
-            int(os.environ["GRANT_" + product.upper()]),
+            pricing.product(product)["credits"],
             product,
             end,
             payment_id=invoice_intent(obj),

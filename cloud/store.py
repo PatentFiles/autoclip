@@ -13,6 +13,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from .core import CAPS, live_tier, production_surcharge, quote
+from . import pricing
 
 
 def connection():
@@ -99,7 +100,7 @@ def reserve(db, uid, order, enabled):
         ),
         (uid,),
     ).fetchone()["n"]
-    if count >= int(os.getenv(tier.upper() + "_PARALLEL", "2" if tier == "regular" else "8")):
+    if count >= int(os.getenv(tier.upper() + "_PARALLEL", str(pricing.plan(tier)["parallel"]))):
         raise HTTPException(429, "Your plan already has the maximum number of active jobs.")
     if order.funding == "byok":
         daily = db.execute(
@@ -111,7 +112,7 @@ def reserve(db, uid, order, enabled):
             (uid,),
         ).fetchone()["n"]
         if daily >= int(
-            os.getenv(tier.upper() + "_BYOK_DAILY", "100" if tier == "regular" else "500")
+            os.getenv(tier.upper() + "_BYOK_DAILY", str(pricing.plan(tier)["byok_daily"]))
         ):
             raise HTTPException(429, "Your plan reached its daily bring-your-own-key job limit.")
     if not order.capability.endswith("-copy"):
@@ -120,7 +121,7 @@ def reserve(db, uid, order, enabled):
     if order.funding == "company" and order.capability in ("runpod-clip", "runpod-podcast"):
         data["_mix_surcharge"] = production_surcharge(order, data.get("production"))
         data["_rate_per_minute"] = str(
-            Decimal(os.environ["CREDITS_" + order.capability.upper().replace("-", "_")])
+            pricing.rate(order.capability)
         )
     if order.max_credits is not None and amount > order.max_credits:
         raise HTTPException(409, "The estimate changed. Review a fresh quote.")
@@ -298,6 +299,6 @@ def storage_capacity(db, uid, tier, new_bytes):
         (uid,),
     ).fetchone()["n"]
     gib = 2**30
-    limit = int(os.getenv(tier.upper() + "_STORAGE_GIB", "10" if tier == "regular" else "50")) * gib
+    limit = int(os.getenv(tier.upper() + "_STORAGE_GIB", str(pricing.plan(tier)["storage_gib"]))) * gib
     if used + (tickets + active) * gib + new_bytes > limit:
         raise HTTPException(409, "Storage allowance reached.")

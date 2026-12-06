@@ -53,3 +53,79 @@
 
 .ac-publish-form-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
 @media (max-width: 600px) { .ac-publish-form-grid { grid-template-columns: 1fr; } .ac-plan-card .btn { min-height: 42px; } }
+
+/* Pricing and enterprise estimates */
+.ac-pricing-page {max-width:1300px;}
+.ac-pricing-section {display:grid;gap:15px;}
+.ac-pricing-heading {display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;}
+.ac-pricing-heading h2 {font-size:20px;margin:0;}
+.ac-pricing-heading > span {font-size:12px;color:#aba6ae;}
+.ac-pricing-page .ac-plan-grid {grid-template-columns:repeat(4,minmax(0,1fr));}
+.ac-pricing-page .ac-plan-card {gap:13px;}
+.ac-plan-price small {font-size:13px;font-weight:500;color:#bbb4ae;letter-spacing:0;}
+.ac-plan-allotment {display:grid;gap:3px;padding:12px;background:#2e211b;border:1px solid #63422e;border-radius:9px;}
+.ac-plan-allotment strong {color:#ffc49a;font-size:19px;}
+.ac-plan-allotment span {color:#c8b6a9;font-size:11px;}
+.ac-plan-allowance-detail {display:grid;gap:7px;color:#c9c4c4;font-size:12px;line-height:1.45;}
+.ac-plan-allowance-detail span::before {content:"✓ ";color:#e0a578;font-weight:800;}
+.ac-pricing-page .ac-plan-card ul {padding-top:13px;border-top:1px solid #373236;}
+.ac-pack-grid {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;}
+.ac-pack-card {display:grid;align-content:start;gap:10px;padding:17px;background:#181719;border:1px solid #383538;border-radius:11px;min-width:0;}
+.ac-pack-card > small {font-size:12px;color:#aaa6a9;}
+.ac-pack-card > strong {color:#f5ede7;font-size:20px;letter-spacing:-.04em;}
+.ac-pack-card > b {font-size:25px;}
+.ac-pack-card b small {font-size:11px;color:#aaa7ad;font-weight:400;}
+.ac-pack-card > span {font-size:12px;color:#bbb4b4;min-height:38px;line-height:1.45;}
+.ac-pack-card .btn {width:100%;}
+.ac-credit-rate-grid {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;}
+.ac-credit-rate {display:grid;gap:9px;padding:14px;border:1px solid #343238;border-radius:9px;background:#1d1a1b;}
+.ac-credit-rate span {font-size:12px;color:#cbc3c1;line-height:1.4;}
+.ac-credit-rate > strong {font-size:23px;color:#ffc497;}
+.ac-credit-rate strong small {font-size:11px;font-weight:500;color:#d0bcb3;}
+.ac-credit-rate > small {font-size:11px;color:#98939c;}
+.ac-enterprise-grid {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;}
+.ac-enterprise-card {display:flex;flex-direction:column;gap:12px;padding:20px;background:linear-gradient(155deg,#221d20,#171719);border:1px solid #4a3a34;border-radius:11px;}
+.ac-enterprise-card h3 {margin:0;font-size:17px;color:#e9e0de;}
+.ac-enterprise-card > strong {font-size:23px;color:#f5c3a3;}
+.ac-enterprise-card strong small {font-size:11px;color:#b7a9a6;font-weight:400;}
+.ac-enterprise-card p {color:#c1b8b6;font-size:12px;margin:0;}
+.ac-enterprise-card .btn {margin-top:auto;}
+.ac-enterprise-modal {width:min(780px,calc(100vw - 26px));}
+.ac-estimator {display:grid;gap:17px;}
+.ac-estimator > p {margin:0;}
+.ac-estimator h3 {font-size:18px;margin:0;}
+.ac-estimate-inputs {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;}
+.ac-estimator-field {display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border:1px solid #353035;border-radius:8px;background:#191719;}
+.ac-estimator-field > span {color:#ddd4d0;font-size:12px;}
+.ac-estimator-field small {display:block;font-size:11px;color:#969198;}
+.ac-estimator-field input {width:102px;min-width:70px;background:#101010;border:1px solid #4b4343;color:#eee;padding:8px;border-radius:7px;text-align:right;font-size:13px;}
+.ac-estimate-result {display:grid;gap:6px;padding:18px;border:1px solid #8a593b;border-radius:10px;background:#2a201b;}
+.ac-estimate-result > small {color:#d0b19d;font-size:12px;}
+.ac-estimate-result > strong {font-size:28px;color:#ffd1b0;font-variant-numeric:tabular-nums;}
+.ac-estimate-result > b {color:#eee;font-size:20px;}
+.ac-estimate-result > p {font-size:13px;color:#c7b5ae;margin:0;}
+.ac-estimate-enterprise-tiers {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;}
+.ac-estimate-enterprise-tiers > div {display:grid;gap:6px;padding:11px;border:1px solid #383137;border-radius:8px;}
+.ac-estimate-enterprise-tiers strong {font-size:12px;}
+.ac-estimate-enterprise-tiers span {font-size:15px;color:#edba99;}
+.ac-estimate-enterprise-tiers small {font-size:11px;color:#aaa2a1;}
+.ac-estimate-contact-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;}
+.ac-estimator .ac-form label {display:grid;gap:6px;color:#cec5c2;font-size:12px;}
+.ac-estimator .ac-form input,.ac-estimator .ac-form textarea {padding:10px 12px;border:1px solid #454044;border-radius:7px;background:#111;color:#eee;min-width:0;width:100%;}
+.ac-estimator .ac-form textarea {resize:vertical;}
+@media(max-width:1150px){
+ .ac-pricing-page .ac-plan-grid {grid-template-columns:repeat(2,minmax(0,1fr));}
+ .ac-pack-grid {grid-template-columns:repeat(3,minmax(0,1fr));}
+ .ac-credit-rate-grid {grid-template-columns:repeat(3,minmax(0,1fr));}
+}
+@media(max-width:720px){
+ .ac-enterprise-grid {grid-template-columns:1fr;}
+ .ac-estimate-inputs {grid-template-columns:1fr;}
+ .ac-estimate-enterprise-tiers {grid-template-columns:1fr;}
+}
+@media(max-width:600px){
+ .ac-pricing-page .ac-plan-grid,.ac-pack-grid,.ac-credit-rate-grid {grid-template-columns:1fr;}
+ .ac-estimate-contact-grid {grid-template-columns:1fr;}
+ .ac-pricing-heading {align-items:flex-start;}
+ .ac-pricing-page .ac-summary-grid {grid-template-columns:1fr;}
+}
