@@ -19,7 +19,7 @@ npm ci
 npm run dev:cloud
 ```
 
-For the hosted site, use `npm run build:cloud` with output directory `frontend/dist`. Set `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, and `VITE_CLOUD_API_URL` as described in the [hosted launch guide](docs/hosted-launch.md). The Python API, dispatcher, Supabase migrations, billing, and render workers are deployed separately; importing into Bolt alone does not provision them.
+For **Bolt publishing**, run `npm run build` at the repository root to produce the hosted site in `dist/index.html` while preserving the desktop static build. For an independent cloud deploy, `npm run build:cloud` still produces `frontend/dist`. Set `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, and `VITE_CLOUD_API_URL` as described in the [hosted launch guide](docs/hosted-launch.md). The Python API, dispatcher, Supabase migrations, billing, and render workers are deployed separately; importing into Bolt alone does not provision them.
 
 The desktop application uses `npm run build` and the local Python service. Its install instructions continue below. Saved desktop profiles and their credentials stay separate from hosted customer accounts.
 
