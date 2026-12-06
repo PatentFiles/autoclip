@@ -287,7 +287,12 @@ export function CloudProjectDetails(){
       ...emptyMix,...(settings.production||{}),
     }} onChange={v=>{void updateMix(v)}} compact/>
     {project.kind==='thumbnail'&&<p className="ac-muted">Thumbnail projects use the image editor; they do not need a video timeline.</p>}
-    {project.kind==='music'&&<p className="ac-muted">A full-length audio-synchronized music video renderer has not been connected to the hosted worker yet. Your music project remains a saved draft, and no credits are charged until a real render is available.</p>}
+    {project.kind==='music'&&<section className="ac-panel ac-form"><h2>Music Video Studio</h2>
+      <p>Reopen your independent camera tracks, master song, adaptive grading, lyrics, and editable edit timeline before rendering.</p>
+      <div className="wc-buttons"><Link className="btn btn-primary"
+        to={'/new?mode=music&draft='+project.id}>Open Music Video Studio</Link></div>
+      {!configured&&<p className="ac-muted">Saved edits are available; real rendering requires the deployed music worker and a measured GPU cost.</p>}
+    </section>}
     {notice&&<p role="status">{notice}</p>}{error&&<p role="alert">{error}</p>}
   </div>
 }

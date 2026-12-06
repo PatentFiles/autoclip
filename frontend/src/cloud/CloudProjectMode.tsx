@@ -1,6 +1,7 @@
 import {useEffect,useState,type FormEvent} from 'react'
 import {Link,useNavigate,useSearchParams} from 'react-router-dom'
 import {CloudPodcastCreatorV2} from './CloudPodcastCreatorV2'
+import {CloudMusicVideoStudio} from './CloudMusicVideoStudio'
 import {MediaPicker,emptyMix,type MediaMix} from './CloudMediaLibrary'
 import {cloudDatabase,useCloudSession} from './CloudData'
 import {auth,call,configured} from './client'
@@ -15,6 +16,7 @@ const descriptions:Record<Mode,string>={
 }
 export function CloudModePanel({mode}:{mode:Mode}){
   if(mode==='podcast')return <CloudPodcastCreatorV2/>
+  if(mode==='music')return <CloudMusicVideoStudio/>
   return <CloudDraftMode key={mode} mode={mode}/>
 }
 async function signedUpload(session:ReturnType<typeof useCloudSession>,file:File){

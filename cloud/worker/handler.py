@@ -95,11 +95,12 @@ def youtube(video_id, folder, limit):
 
 
 def upload_result(target, result, output_path):
+    mime = "video/webm" if result.suffix.lower() == ".webm" else "video/mp4"
     with result.open("rb") as fp:
         response = httpx.put(
             target,
             content=fp,
-            headers={"Content-Type": "video/mp4", "Content-Length": str(result.stat().st_size)},
+            headers={"Content-Type": mime, "Content-Length": str(result.stat().st_size)},
             timeout=180,
         )
         response.raise_for_status()
@@ -148,13 +149,23 @@ def process(job, folder):
 
     uid = str(UUID(job["job_id"]))
     operation = job["operation"]
-    if operation not in {"clip", "podcast", "podcast-session", "generate-video", "animate-scene"}:
+    if operation not in {
+        "clip",
+        "podcast",
+        "podcast-session",
+        "generate-video",
+        "animate-scene",
+        "music-video",
+    }:
         raise ValueError("Unsupported operation.")
     limit = min(MAX_SECONDS, int(job["max_source_seconds"]))
     target = storage_url(job["output_url"], "PUT")
     output_path = job["output_path"]
     parts = output_path.split("/")
-    if len(parts) != 3 or parts[1] != "outputs" or parts[2] != uid + ".mp4":
+    extension = (
+        "webm" if operation == "music-video" and job.get("output_format") == "webm" else "mp4"
+    )
+    if len(parts) != 3 or parts[1] != "outputs" or parts[2] != f"{uid}.{extension}":
         raise ValueError("Unexpected output path.")
     owner = str(UUID(parts[0]))
     if (
@@ -166,6 +177,10 @@ def process(job, folder):
     destinations = (
         clip_destinations(job, owner, uid, (output_path, target)) if operation == "clip" else []
     )
+    if operation == "music-video":
+        from music_video import worker_render
+
+        return worker_render(job, folder, download, storage_url, upload_result)
     if operation == "podcast-session":
         from studio import render_session
 

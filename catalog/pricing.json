@@ -1,5 +1,5 @@
 {
-  "version": "2026-12-06",
+  "version": "2026-12-06-music-studio",
   "currency": "USD",
   "explanation": "AutoClip processing credits are NOT OpenAI token counts. Credit charges are per operation. We quote and reserve before each company-funded job. Failed jobs release reserved credits; real provider consumption is metered separately.",
   "rollover": "Unused processing credits carry forward in the account balance; an active paid subscription is required to use processing credits. Top-ups do not activate a free account.",
@@ -190,6 +190,14 @@
       "unit": "source minute",
       "unit_kind": "started_minute",
       "example": "60-minute recording costs 120 credits."
+    },
+    {
+      "capability": "runpod-music",
+      "label": "Automatic Music Video Studio",
+      "credits_per_unit": 30,
+      "unit": "started output minute (1080p base)",
+      "unit_kind": "started_minute",
+      "example": "3-minute 1080p song: 90 base render credits, plus any adaptive grade, captions or dense-edit charges. 4K/6K/8K multipliers quoted before approval."
     },
     {
       "capability": "openai-copy",

@@ -38,6 +38,7 @@ CAPS = {
     "runpod-scene": Capability("runpod", "file", 20, "RUNPOD_GENERATION_ENDPOINT_ID", minimum=3),
     "runpod-clip": Capability("runpod", "file", 7200, "RUNPOD_CLIP_ENDPOINT"),
     "runpod-podcast": Capability("runpod", "file", 7200, "RUNPOD_PODCAST_ENDPOINT"),
+    "runpod-music": Capability("runpod", "file", 360, "RUNPOD_MUSIC_ENDPOINT"),
 }
 SECRET_ENV = {
     "higgsfield": "HIGGSFIELD_KEY",
@@ -68,7 +69,7 @@ class Order(BaseModel):
     funding: Literal["company", "byok"]
     prompt: str = Field(default="", max_length=6000)
     seconds: int = Field(default=5, ge=1, le=7200)
-    aspect: Literal["16:9", "9:16", "1:1"] = "16:9"
+    aspect: Literal["16:9", "9:16", "1:1", "4:5", "21:9"] = "16:9"
     production_preset_id: UUID | None = None
     max_clips: int = Field(default=1, ge=1, le=20)
     max_credits: int | None = Field(default=None, ge=0)
@@ -76,6 +77,14 @@ class Order(BaseModel):
 
     youtube_video_id: str | None = Field(default=None, pattern=r"^[a-zA-Z0-9_-]{11}$")
     sponsor_ranges: list[SponsorRange] = Field(default_factory=list, max_length=100)
+    # Studio-only: these values are frozen by the owned project + edit revision.
+    music_resolution: Literal["1080p", "1440p", "4k", "6k", "8k"] = "1080p"
+    music_codec: Literal["h264", "hevc", "vp9"] = "h264"
+    music_format: Literal["mp4", "webm"] = "mp4"
+    music_caption: bool = False
+    music_grade: bool = False
+    music_style: str = ""
+    music_timeline_hash: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
 
     @model_validator(mode="after")
     def verify(self):
@@ -84,6 +93,21 @@ class Order(BaseModel):
         c = CAPS.get(self.capability)
         if c is None:
             raise ValueError("Unknown capability")
+        if self.capability == "runpod-music":
+            from . import music_video
+
+            if (
+                not self.music_timeline_hash
+                or self.music_style not in music_video.STYLES
+                or self.music_resolution not in music_video.OUTPUTS
+                or self.music_codec not in music_video.OUTPUTS[self.music_resolution]["codecs"]
+                or (self.music_format == "webm") != (self.music_codec == "vp9")
+            ):
+                raise ValueError("Use an approved, edited music video render manifest.")
+        elif self.music_timeline_hash or self.music_style or self.music_caption or self.music_grade:
+            raise ValueError("Music render settings require a music video project.")
+        if self.aspect not in ("16:9", "9:16", "1:1") and self.capability != "runpod-music":
+            raise ValueError("This video model supports only standard aspect ratios.")
         if self.production_preset_id and self.capability not in ("runpod-clip", "runpod-podcast"):
             raise ValueError("Production presets are available for clips and podcasts")
         if self.youtube_video_id and (self.capability != "runpod-clip" or self.source_path):
@@ -130,6 +154,17 @@ def quote(order, production=None):
     if order.funding == "byok":
         return 0
     rate = pricing.rate(order.capability)
+    if order.capability == "runpod-music":
+        from . import music_video
+
+        return music_video.render_estimate(
+            order.seconds,
+            order.music_resolution,
+            captions=order.music_caption,
+            auto_grade=order.music_grade,
+            style=order.music_style,
+            base_credits_per_minute=float(rate),
+        )["total"]
     if not rate.is_finite() or rate <= 0:
         raise ValueError("Company pricing has not been configured")
     units = order.seconds if CAPS[order.capability].maximum > 1 else 1

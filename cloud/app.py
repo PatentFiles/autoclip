@@ -20,6 +20,7 @@ from . import (
     gateway,
     integrations,
     monitoring,
+    music_video_api,
     pricing,
     publishing,
     referrals,
@@ -345,6 +346,8 @@ def quote_job(data: Order, uid: UUID = Depends(user)):
 
 @app.post("/v1/jobs", status_code=202)
 def create_job(data: Order, uid: UUID = Depends(user)):
+    if data.capability == "runpod-music":
+        raise HTTPException(403, "Use Music Video Studio to render an owned edit.")
     with store.connection() as db:
         return store.public_job(
             store.reserve(db, uid, data, available(data.capability, data.funding))
@@ -379,4 +382,5 @@ def job(jid: UUID, uid: UUID = Depends(user)):
 
 app.include_router(build_router(user))
 app.include_router(studio.build_router(user, available))
+app.include_router(music_video_api.build_router(user))
 app.include_router(thumbnails.build_router(user, available))

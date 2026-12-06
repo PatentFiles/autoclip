@@ -313,7 +313,11 @@ def build_router(user_dependency, capable):
             raise HTTPException(422, "Choose a media file uploaded on your own account.")
         with store.connection() as db:
             store.require_plan(store.account(db, uid, True))
-            authorized_project(db, uid, project_id, "podcast")
+            parent = authorized_project(db, uid, project_id)
+            if parent["kind"] not in ("podcast", "music"):
+                raise HTTPException(404, "Recording project not found.")
+            if parent["kind"] == "music" and data.slot_id:
+                raise HTTPException(422, "Music inputs do not use podcast slots.")
             slot = None
             if data.slot_id:
                 slot = db.execute(
@@ -352,7 +356,7 @@ def build_router(user_dependency, capable):
                 "where project_id=%s and user_id=%s",
                 (project_id, uid),
             ).fetchone()["n"]
-            if used >= MAX_TRACKS:
+            if used >= (13 if parent["kind"] == "music" else MAX_TRACKS):
                 raise HTTPException(
                     422, "This episode supports up to 64 synchronized recording inputs."
                 )
@@ -816,7 +820,11 @@ def finalize_project(db, jid, success, result=None):
     if not task:
         raise ValueError("The completed job no longer exists.")
     aspect = (task["payload"] or {}).get("aspect", "16:9")
-    if aspect not in ("16:9", "9:16", "1:1"):
+    if aspect not in (
+        ("16:9", "9:16", "1:1", "4:5", "21:9")
+        if task["capability"] == "runpod-music"
+        else ("16:9", "9:16", "1:1")
+    ):
         raise ValueError("Unexpected output aspect ratio.")
 
     clips = result.get("clips")
@@ -885,6 +893,9 @@ def finalize_project(db, jid, success, result=None):
                         "source_duration": result.get("source_seconds"),
                         "shots": result.get("shots"),
                         "caption_status": result.get("captions_status", "off"),
+                        "resolution": result.get("resolution"),
+                        "codec": result.get("codec"),
+                        "format": result.get("format"),
                     }
                 ),
             ),

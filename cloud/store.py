@@ -186,10 +186,25 @@ def settle(db, jid, success, *, result=None, error=None):
         )
         mix = math.ceil(int(row["payload"].get("_mix_surcharge", 0)) * actual / requested)
         studio = math.ceil(int(row["payload"].get("_studio_surcharge", 0)) * actual / requested)
-        charge = min(
-            reserved,
-            math.ceil(rate * math.ceil(seconds / 60)) + mix + clip_surcharge + studio,
-        )
+        if row["capability"] == "runpod-music":
+            from . import music_video
+
+            charge = min(
+                reserved,
+                music_video.render_estimate(
+                    float(seconds),
+                    row["payload"]["music_resolution"],
+                    captions=bool(row["payload"].get("music_caption")),
+                    auto_grade=bool(row["payload"].get("music_grade")),
+                    style=row["payload"]["music_style"],
+                    base_credits_per_minute=float(rate),
+                )["total"],
+            )
+        else:
+            charge = min(
+                reserved,
+                math.ceil(rate * math.ceil(seconds / 60)) + mix + clip_surcharge + studio,
+            )
     balance_change(db, row["user_id"], reserved - charge)
     db.execute(
         "update public.autoclip_accounts set credits_reserved=credits_reserved-%s where user_id=%s",

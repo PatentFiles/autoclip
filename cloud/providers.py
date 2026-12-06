@@ -23,6 +23,10 @@ RUNPOD = "https://api.runpod.ai/v2"
 
 
 def outpath(job, ext="mp4"):
+    if job["capability"] == "runpod-music":
+        ext = (job.get("payload") or {}).get("music_format", "mp4")
+        if ext not in ("mp4", "webm"):
+            raise ValueError("Unsupported music output file format.")
     return f"{job['user_id']}/outputs/{job['id']}.{ext}"
 
 
@@ -196,6 +200,20 @@ def submit(client, job, key):
                 }
                 for i in range(2, count + 1)
             ]
+        if kind == "runpod-music":
+            manifest = order.get("music")
+            if not isinstance(manifest, dict) or not isinstance(manifest.get("assets"), list):
+                raise Rejected("The signed music video edit manifest is missing.")
+            value["operation"] = "music-video"
+            value["music"] = {
+                **manifest,
+                "assets": [
+                    {**asset, "source_url": gateway.signed(asset["path"], ttl=2 * 3600)[0]}
+                    for asset in manifest["assets"]
+                ],
+            }
+            value["output_format"] = order["music_format"]
+            value["max_source_seconds"] = min(360, seconds + 1)
         if kind == "runpod-podcast" and order.get("studio"):
             studio = order["studio"]
             value["operation"] = "podcast-session"
@@ -458,6 +476,14 @@ def poll(client, job, key):
                 if sec > float(job["payload"]["seconds"]) + 0.1:
                     raise Rejected("Measured source duration exceeds the reserved maximum.")
                 verified["source_seconds"] = sec
+            if kind == "runpod-music":
+                from . import music_video
+
+                try:
+                    details = music_video.check_worker_receipt(job, result)
+                except (ValueError, TypeError, KeyError) as exc:
+                    raise Rejected("Music video worker receipt validation failed.") from exc
+                verified.update(details)
             if kind in ("runpod-video", "runpod-scene") and "duration" in result:
                 duration = float(result["duration"])
                 if (

@@ -106,6 +106,40 @@ def floor_net_revenue_per_credit():
     return min(values)
 
 
+def conservative_net_credit_after_reserves(
+    *,
+    egress_gib_per_storage_gib=Decimal("1"),
+    monthly_infrastructure_fraction=Decimal("0.10"),
+):
+    """Least-favorable plan-wide net revenue per included credit.
+
+    Unlike gross retail credit yield, this reserves one complete uncached
+    download of every advertised storage GiB, plus a ten-percent allowance
+    for non-GPU infrastructure. This is a budget/safety scenario, NOT an
+    observed customer margin. Fixed costs and actual outbound bytes must be
+    reconciled separately; pooled Supabase quotas are conservatively ignored.
+    """
+    model = catalog()["cost_model"]
+    fee = Decimal(str(model["stripe_percentage"]))
+    fixed = Decimal(str(model["stripe_fixed_usd"]))
+    storage_gib = Decimal(str(model["supabase_overage_storage_usd_per_gb_month"]))
+    egress = Decimal("0.09")
+    factor = Decimal(str(egress_gib_per_storage_gib))
+    overhead = Decimal(str(monthly_infrastructure_fraction))
+    if not 0 <= factor <= 10 or not 0 <= overhead < 1:
+        raise ValueError("Invalid operating reserve assumptions.")
+    candidates = []
+    for offer in plans():
+        if not offer["price_usd"] or not offer["credits"]:
+            continue
+        revenue = Decimal(str(offer["price_usd"])) * (1 - fee) - fixed
+        storage = Decimal(str(offer["storage_gib"]))
+        remaining = revenue - storage * storage_gib - storage * factor * egress
+        remaining -= revenue * overhead
+        candidates.append(remaining / Decimal(str(offer["credits"])))
+    return min(candidates)
+
+
 def cost_guard(capability):
     """Return False when measured cost or projected net yield is not credible."""
     unit_rate = rate(capability)

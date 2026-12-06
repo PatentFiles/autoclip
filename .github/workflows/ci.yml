@@ -259,6 +259,15 @@ jobs:
           python packaging/qa/phase7_mobile_podcast_qa.py --browser firefox --width 390
           python packaging/qa/phase7_mobile_podcast_qa.py --browser webkit --width 390
 
+      - name: Verify automatic music-video editor with real browser file pickers
+        env:
+          AUTOCLIP_MUSIC_QA_OUT: .qa-evidence/music-video
+        run: |
+          python packaging/qa/music_video_studio_qa.py --browser chromium --width 320
+          python packaging/qa/music_video_studio_qa.py --browser chromium --width 1280
+          python packaging/qa/music_video_studio_qa.py --browser firefox --width 390
+          python packaging/qa/music_video_studio_qa.py --browser webkit --width 390
+
       - name: Build offline processing mode with public auth only
         env:
           VITE_SUPABASE_URL: https://autoclipqa.supabase.co
@@ -270,6 +279,11 @@ jobs:
         run: |
           python packaging/qa/phase7_mobile_podcast_qa.py --browser chromium --width 320 --api-offline
           python packaging/qa/phase7_mobile_podcast_qa.py --browser webkit --width 390 --api-offline
+
+      - name: Verify song picker opens without deployed API
+        run: |
+          python packaging/qa/music_video_studio_qa.py --browser chromium --width 320 --offline
+          python packaging/qa/music_video_studio_qa.py --browser webkit --width 390 --offline
 
       - name: Upload browser and accessibility evidence
         if: always()

@@ -35,6 +35,7 @@ GROUP_LIMITS = {
     "integrations": 30,
     "invite": 12,
     "quote": 60,
+    "music-plan": 4,
     "scan": 30,
     "webhook": 120,
     "oauth-callback": 60,
@@ -99,6 +100,8 @@ def route_group(method: str, path: str) -> str:
         return "jobs"
     if path == "/v1/referrals/invite":
         return "invite"
+    if path.endswith("/music/plan"):
+        return "music-plan"
     if path == "/v1/quote" or path.endswith("/quote"):
         return "quote"
     if path.endswith("/scan"):
