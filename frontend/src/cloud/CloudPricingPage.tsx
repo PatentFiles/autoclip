@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useCloudSession } from './CloudData'
-import { useCloudBalance } from './CloudAccount'
+import { CreditUsageMeter, useCloudBalance } from './CloudAccount'
 import { CloudEnterpriseEstimator } from './CloudEnterpriseEstimator'
+import { CloudFeaturePreview } from './CloudFeaturePreview'
 import { call, configured, stripeRedirect, type Account } from './client'
 import catalog from '../../../catalog/pricing.json'
 import './feature-pages.css'
@@ -15,6 +17,7 @@ export function CloudPricingPage() {
   const { balance, refresh: refreshBalance } = useCloudBalance(session)
   const [account,setAccount] = useState<Account|null>(null)
   const [estimate,setEstimate] = useState(false)
+  const [featurePreview,setFeaturePreview] = useState<{feature:string;plan:string}|null>(null)
   const [busy,setBusy] = useState('')
   const [error,setError] = useState('')
   const [loading,setLoading] = useState(configured)
@@ -52,12 +55,21 @@ export function CloudPricingPage() {
   const packs = account?.pricing?.packs || catalog.packs
   const rates = account?.pricing?.rates || catalog.rates
   return <div className="studio-page ac-feature-page ac-pricing-page">
-    <header className="ac-page-heading"><div><h1>Plans &amp; credits</h1>
-      <p>Know what each tier includes and precisely what your processing credits buy.</p></div></header>
+    <header className="ac-page-heading ac-pricing-page-header"><div><h1>Plans &amp; credits</h1>
+      <p>Understand your remaining credits, compare plans, and buy more when needed.</p></div>
+      <Link to="/new" className="btn btn-ghost ac-pricing-home">← Home</Link></header>
     <section className="ac-summary-grid">
       <div className="ac-metric"><small>Current plan</small><strong>{plans.find(p=>p.id===tier)?.name||'Free'}</strong></div>
       <div className="ac-metric"><small>Available credits</small><strong>{count(account?.credits_available??balance?.credits_available??0)}</strong></div>
       <div className="ac-metric"><small>Reserved for processing</small><strong>{count(account?.credits_reserved??balance?.credits_reserved??0)}</strong></div>
+    </section>
+    <section className="ac-panel ac-balance-panel" aria-label="Your credit usage">
+      <h2>Your credit balance</h2>
+      <CreditUsageMeter balance={balance ? {...balance,
+        credits_available:account?.credits_available ?? balance.credits_available,
+        credits_reserved:account?.credits_reserved ?? balance.credits_reserved,
+        credits_granted_total:account?.credits_granted_total ?? balance.credits_granted_total,
+      } : account ? {...account} : null}/>
     </section>
     {account?.credit_debt ? <p role="alert">Reversed payments left {account.credit_debt} outstanding processing credits.</p> : null}
     <section className="ac-pricing-section">
@@ -76,7 +88,11 @@ export function CloudPricingPage() {
               <span>{storage(plan.storage_gib)} storage · {plan.parallel} in-flight job slots</span>
               <span>{count(plan.monitored_channels)} monitored YouTube channels</span>
             </div>
-            <ul>{plan.features.map(f=><li key={f}>{f}</li>)}</ul>
+            <ul>{plan.features.map(f=><li key={f}>
+              <button className="ac-plan-feature-button" type="button" aria-label={'Preview '+f}
+                title="Click to preview feature" onClick={()=>setFeaturePreview({feature:f,plan:plan.name})}>
+                <span>{f}</span><small aria-hidden="true">ⓘ</small>
+              </button></li>)}</ul>
             {plan.id==='free'
               ? <button className="btn btn-ghost" disabled>{current?'Your free plan':'Free workspace'}</button>
               : <button className="btn btn-primary" type="button" disabled={current||!!busy||(isPaid?!account?.has_billing_account:!enabled)}
@@ -88,12 +104,23 @@ export function CloudPricingPage() {
       </div>
     </section>
     <section className="ac-panel ac-form ac-rate-explainer">
-      <div className="ac-pricing-heading"><h2>What does one credit actually get you?</h2><span>Transparent rates per action</span></div>
-      <p>These are AutoClip <strong>processing credits, not OpenAI tokens</strong>. Example: a 60-minute video costs 60 credits to process at 1 credit per started source minute. It does not mean 60 individual final clips.</p>
+      <div className="ac-credit-explainer-heading">
+        <small>THE SIMPLE VERSION</small>
+        <h2>What can you do with a credit?</h2>
+        <p>A credit is AutoClip's processing currency, <strong>not an OpenAI token</strong>.
+          The cost depends on what you create and how long it takes to process.</p>
+      </div>
       <div className="ac-credit-rate-grid">
         {rates.filter(r=>['runpod-clip','runpod-podcast','openai-copy','openai-thumbnail','runpod-video'].includes(r.capability)).map(r=><div className="ac-credit-rate" key={r.capability}>
-          <span>{r.label}</span><strong>{r.credits_per_unit} <small>credits</small></strong><small>per {r.unit}</small>
+          <strong>{r.credits_per_unit} <small>{r.credits_per_unit===1?'credit':'credits'}</small></strong>
+          <span>{r.label}</span><small>for each {r.unit}</small>
         </div>)}
+      </div>
+      <div className="ac-credit-examples">
+        <div><small>EXAMPLE · CLIPS</small><strong>30-minute source → {30*(rates.find(r=>r.capability==='runpod-clip')?.credits_per_unit??1)} credits for 1 candidate</strong>
+          <span>Each additional highlight candidate adds 1 credit. For 10 candidates, the same video costs {30*(rates.find(r=>r.capability==='runpod-clip')?.credits_per_unit??1)+9} credits before optional production extras.</span></div>
+        <div><small>EXAMPLE · PODCAST</small><strong>60-minute podcast → {60*(rates.find(r=>r.capability==='runpod-podcast')?.credits_per_unit??2)} credits</strong>
+          <span>One hour of standard podcast processing. Additional camera and microphone inputs can cost more.</span></div>
       </div>
       <p className="ac-muted">Job slots limit the number of queued and running requests; they do not guarantee an equal number of dedicated GPUs. Premium model rates, processing availability and source limits depend on your connected provider and hosted GPU worker. No charge is placed before the job quote is shown. Bring-your-own-key model API charges are billed by your AI provider.</p>
     </section>
@@ -136,5 +163,7 @@ export function CloudPricingPage() {
       {error&&<p role="alert">{error}</p>}
     </section>
     {estimate&&<CloudEnterpriseEstimator onClose={()=>setEstimate(false)} rates={rates}/>}
+    {featurePreview&&<CloudFeaturePreview feature={featurePreview.feature} plan={featurePreview.plan}
+      onClose={()=>setFeaturePreview(null)}/>}
   </div>
 }

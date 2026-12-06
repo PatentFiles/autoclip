@@ -8,7 +8,7 @@ import logging
 import os
 import time
 
-from . import monitoring, publishing
+from . import monitoring, publishing, thumbnails
 
 log = logging.getLogger("autoclip.automation")
 
@@ -37,6 +37,12 @@ def main():
                              result["checked"], result["new_videos"], result["errors"])
         except Exception:
             log.exception("Channel monitoring cycle failed.")
+        try:
+            count = thumbnails.poll_pending(limit=4)
+            if count:
+                log.info('Attached %s completed AI thumbnails to projects',count)
+        except Exception:
+            log.exception('Thumbnail completion reconciliation failed')
         if args.once:
             return
         time.sleep(max(30, min(3600, args.interval)))

@@ -1,128 +1,143 @@
-import { useEffect, useState, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
-import { cloudDatabase, useCloudSession, asError } from './CloudData'
+import {useEffect,useState,type FormEvent} from 'react'
+import {Link,useNavigate,useSearchParams} from 'react-router-dom'
+import {CloudPodcastCreatorV2} from './CloudPodcastCreatorV2'
+import {MediaPicker,emptyMix,type MediaMix} from './CloudMediaLibrary'
+import {cloudDatabase,useCloudSession} from './CloudData'
+import {auth,call,configured} from './client'
 
-type Mode = 'clips' | 'podcast' | 'video' | 'music' | 'thumbnail'
-type Episode = { id: string; title: string; project_id: string; status: string }
-const descriptions: Record<Mode, string> = {
-  clips: 'Import a YouTube link or upload footage to prepare short-form highlights.',
-  podcast: 'Assemble a full episode from camera recordings or audio tracks.',
-  video: 'Recreate footage in a new visual style and carry over the original soundtrack.',
-  music: 'Plan shots around your song and assemble a finished music video.',
-  thumbnail: 'Choose a frame from footage and create a cover image.',
+type Mode='clips'|'podcast'|'video'|'music'
+type Profile={id:string;name:string;active:boolean}
+const descriptions:Record<Mode,string>={
+  clips:'Turn a long recording or finished podcast into short highlights for Reels, Shorts and TikTok.',
+  podcast:'Build a complete episode with any combination of cameras and microphones.',
+  video:'Animate scenes from your source footage and edit the finished video.',
+  music:'Create a visual treatment or music video, then refine the completed edit.',
 }
-export function CloudModePanel({ mode }: { mode: Mode }) {
-  const session = useCloudSession()
-  const db = cloudDatabase()
-  const [title,setTitle] = useState('')
-  const [sourceUrl,setSourceUrl] = useState('')
-  const [episodes,setEpisodes] = useState<Episode[]>([])
-  const [selected,setSelected] = useState('')
-  const [busy,setBusy] = useState(false)
-  const [notice,setNotice] = useState('')
-  const [error,setError] = useState('')
-  useEffect(() => {
-    if (mode !== 'podcast') return
-    let active = true
-    void db.from('autoclip_podcast_episodes')
-      .select('id,title,project_id,status').eq('user_id',session.user.id)
-      .order('created_at',{ascending:false}).then(({data,error:failure})=>{
-        if (!active) return
-        if (failure) setError(failure.message)
-        else {
-          const items = (data || []) as Episode[]
-          setEpisodes(items)
-          setSelected(items[0]?.id || '')
-        }
+export function CloudModePanel({mode}:{mode:Mode}){
+  if(mode==='podcast')return <CloudPodcastCreatorV2/>
+  return <CloudDraftMode key={mode} mode={mode}/>
+}
+async function signedUpload(session:ReturnType<typeof useCloudSession>,file:File){
+  if(!auth||!configured)throw Error('The secure hosted media API is not connected.')
+  const ticket=await call<{bucket:string;path:string;token:string}>(
+    session,'/v1/uploads','POST',{name:file.name})
+  const sent=await auth.storage.from(ticket.bucket).uploadToSignedUrl(ticket.path,ticket.token,file,
+    {contentType:file.type||'application/octet-stream'})
+  if(sent.error)throw sent.error
+  return ticket.path
+}
+function CloudDraftMode({mode}:{mode:Exclude<Mode,'podcast'>}){
+  const session=useCloudSession(),db=cloudDatabase(),navigate=useNavigate()
+  const [params]=useSearchParams()
+  const [profiles,setProfiles]=useState<Profile[]>([]),[profileId,setProfileId]=useState('')
+  const [title,setTitle]=useState(''),[sourceUrl,setSourceUrl]=useState('')
+  const [file,setFile]=useState<File|null>(null),[coverFile,setCoverFile]=useState<File|null>(null)
+  const [maxClips,setMaxClips]=useState(10),[mix,setMix]=useState<MediaMix>(emptyMix)
+  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[progress,setProgress]=useState('')
+  const sourceProject=params.get('source_project')
+  useEffect(()=>{
+    let active=true
+    void db.from('autoclip_profiles').select('id,name,active').eq('user_id',session.user.id)
+      .order('created_at',{ascending:false}).then(({data})=>{
+        if(!active)return
+        const list=(data||[]) as Profile[]
+        setProfiles(list);setProfileId(list.find(p=>p.active)?.id||list[0]?.id||'')
       })
-    return () => {active = false}
-  },[db,session.user.id,mode])
-  async function create(e: FormEvent) {
-    e.preventDefault()
-    if (busy) return
-    setBusy(true);setError('');setNotice('')
-    try {
-      const name = title.trim() || (mode === 'podcast' ? 'New podcast episode' : 'Untitled project')
-      const {data:project,error:projectError} = await db.from('autoclip_projects')
-        .insert({user_id:session.user.id,title:name,kind:mode,status:'draft',
-          settings:sourceUrl.trim()?{source_url:sourceUrl.trim()}:{} })
-        .select('id').single()
-      if (projectError) throw projectError
-      if(mode === 'podcast'){
-        const {data:episode,error:episodeError} = await db.from('autoclip_podcast_episodes')
-          .insert({user_id:session.user.id,project_id:project.id,title:name,status:'draft'})
-          .select('id,title,project_id,status').single()
-        if(episodeError) throw episodeError
-        setEpisodes(items=>[episode as Episode,...items])
-        setSelected(episode.id)
-      }
-      if(mode==='clips' && sourceUrl.trim()){
-        const {error:sourceError} = await db.from('autoclip_sources').insert({
-          user_id:session.user.id,project_id:project.id,source_type:'youtube',
-          source_url:sourceUrl.trim(),title:name
+    if(sourceProject&&mode==='clips'){
+      void db.from('autoclip_projects').select('title').eq('id',sourceProject)
+        .eq('user_id',session.user.id).maybeSingle().then(({data})=>{
+          if(active&&data?.title)setTitle('Clips from '+data.title)
         })
-        if(sourceError) throw sourceError
+    }
+    return()=>{active=false}
+  },[db,session.user.id,sourceProject,mode])
+  async function create(e:FormEvent){
+    e.preventDefault()
+    if(busy||!title.trim())return
+    setBusy(true);setError('');setProgress('')
+    try{
+      if(file&&(!configured||file.size<=0||file.size>1024**3))
+        throw Error('Source upload needs the hosted API and a file under 1 GiB.')
+      if(coverFile&&(!configured||coverFile.size<=0||coverFile.size>2*1024*1024||
+        !['image/jpeg','image/png','image/webp'].includes(coverFile.type)))
+        throw Error('A thumbnail must be a JPG, PNG or WebP under 2 MB and requires the hosted API.')
+      const settings={
+        production:Object.fromEntries(Object.entries(mix).filter(([key,value])=>key==='gain_db'||!!value)),
+        ...(sourceProject?{source_project:sourceProject}:{}),
+        ...(sourceUrl.trim()?{source_url:sourceUrl.trim()}:{}),
+        ...(mode==='clips'?{max_clips:maxClips}:{}),
       }
-      setTitle('');setSourceUrl('')
-      setNotice('Saved to your Supabase projects. Media processing will become available when the cloud API is connected.')
-    }catch(err){setError(asError(err))}finally{setBusy(false)}
+      const {data:project,error:failure}=await db.from('autoclip_projects')
+        .insert({user_id:session.user.id,profile_id:profileId||null,
+          title:title.trim(),kind:mode,status:'draft',settings})
+        .select('id').single()
+      if(failure)throw failure
+      if(file){
+        setProgress('Uploading source media…')
+        const path=await signedUpload(session,file)
+        const source=await db.from('autoclip_sources').insert({
+          user_id:session.user.id,project_id:project.id,title:file.name.slice(0,250),
+          source_type:'upload',storage_path:path,
+        })
+        if(source.error)throw source.error
+      }else if(mode==='clips'&&sourceUrl.trim()){
+        const source=await db.from('autoclip_sources').insert({
+          user_id:session.user.id,project_id:project.id,source_type:'youtube',
+          source_url:sourceUrl.trim(),title:title.trim(),
+        })
+        if(source.error)throw source.error
+      }
+      if(coverFile){
+        setProgress('Uploading thumbnail…')
+        const path=await signedUpload(session,coverFile)
+        await call(session,'/v1/studio/projects/'+project.id+'/thumbnail/upload','POST',{path})
+      }
+      navigate('/projects/'+project.id)
+    }catch(e){setError(e instanceof Error?e.message:String(e))}
+    finally{setBusy(false);setProgress('')}
   }
-  if(mode==='podcast'){
-    const active=episodes.find(e=>e.id===selected)
-    return <div className="studio-page">
-      <section className="ac-panel ac-form">
-        <h2>Podcast sessions</h2>
-        <p>{descriptions.podcast}</p>
-        <form onSubmit={create}>
-          <div className="wc-buttons" style={{alignItems:'end'}}>
-            <label style={{flex:1}}>Saved episode
-              <select value={selected} onChange={e=>setSelected(e.target.value)}>
-                {!episodes.length && <option value="">No saved episodes</option>}
-                {episodes.map(ep=><option key={ep.id} value={ep.id}>{ep.title} · {ep.status}</option>)}
-              </select>
-            </label>
-            <label style={{flex:1}}>New episode name
-              <input value={title} maxLength={250} onChange={e=>setTitle(e.target.value)} placeholder="Episode title" required />
-            </label>
-            <button className="btn btn-primary" disabled={busy||!title.trim()} type="submit">Create episode</button>
-          </div>
-        </form>
-      </section>
-      <section className="ac-panel ac-form">
-        <details><summary>Music, intro & outro</summary>
-          <p>Reusable music, intros, and outros will become available with private media storage and processing.</p>
-        </details>
-      </section>
-      <section className="ac-panel ac-form">
-        <div className="ac-page-heading"><div><h2>{active?.title||'Episode 1'}</h2><p>0 recordings</p></div>
-          <button type="button" className="btn btn-ghost" disabled title="Requires the hosted media API">Add recordings</button>
-        </div>
-        <div className="ac-empty-state"><strong>Add your camera and microphone files</strong>
-          <p>For video, include the camera that covers the whole episode. Scratch audio helps align additional angles. Uploads will be enabled when private cloud storage is configured.</p>
-        </div>
-      </section>
-      {error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
-    </div>
-  }
-  return <div className="studio-page">
+  return <div className="studio-page ac-feature-page">
     <section className="ac-panel ac-form">
-      <h2>{mode==='clips'?'Create clips':mode==='video'?'Scene animation':mode==='music'?'Music video':'Thumbnails'}</h2>
+      <h2>{mode==='clips'?'Create short clips':mode==='video'?'Scene animation':'Music video'}</h2>
       <p>{descriptions[mode]}</p>
-      <form onSubmit={create} className="ac-form">
-        <label>Project title
-          <input value={title} maxLength={250} onChange={e=>setTitle(e.target.value)} placeholder="Name this project" required />
-        </label>
-        {mode==='clips'&&<label>YouTube source link
-          <input type="url" value={sourceUrl} onChange={e=>setSourceUrl(e.target.value)} placeholder="https://www.youtube.com/watch?v=..." />
-        </label>}
-        <div className="wc-buttons">
-          <button type="submit" className="btn btn-primary" disabled={busy||!title.trim()}>{busy?'Saving…':'Save project draft'}</button>
-          <button type="button" className="btn btn-ghost" disabled title="Requires the media processing API">Upload media</button>
-          <Link to="/projects" className="btn btn-ghost">My projects</Link>
-        </div>
+      <form id="new-media-project" className="ac-form" onSubmit={e=>{void create(e)}}>
+        <label>Project name<input maxLength={250} required value={title}
+          onChange={e=>setTitle(e.target.value)} placeholder="Name this project"/></label>
+        <label>Artist profile<select value={profileId} onChange={e=>setProfileId(e.target.value)}>
+          <option value="">My account</option>
+          {profiles.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
+        </select></label>
+        {mode==='clips'&&<>{sourceProject?
+          <p className="ac-muted">A finished podcast is linked as the source. No second upload is necessary.</p>:
+          <label>YouTube source URL (optional)<input type="url" value={sourceUrl}
+            onChange={e=>setSourceUrl(e.target.value)} placeholder="https://www.youtube.com/watch?v=…"/></label>}
+          <label>Maximum highlight candidates per run
+            <select value={maxClips} onChange={e=>setMaxClips(Number(e.target.value))}>
+              {[1,3,5,10,15,20].map(v=><option key={v} value={v}>{v} clips</option>)}
+            </select>
+          </label>
+          <p className="ac-muted">The current GPU pipeline processes up to 20 candidate clips per run. For more highlights, you can start another run or adjust your source. Each job has its own credit quote.</p>
+        </>}
+        <label>{mode==='music'?'Performance audio or source video':'Source footage (optional)'}
+          <input type="file" accept="video/*,audio/*,.mkv,.m4a,.wav"
+            onChange={e=>setFile(e.target.files?.[0]||null)}/></label>
       </form>
-      <p>Drafts are saved online to your account. Video rendering, transcription, and export are not available until the cloud processing API is deployed.</p>
-      {error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
+    </section>
+    <MediaPicker profileId={profileId||undefined} mix={mix} onChange={setMix}/>
+    <section className="ac-panel ac-form">
+      <h2>Optional thumbnail</h2>
+      <p>You may upload a cover with this project, choose a frame from its finished video later, or generate one using the configured AI model. It is not required for every social platform.</p>
+      <label>Upload your own thumbnail (JPG, PNG or WebP, under 2 MB)
+        <input type="file" accept="image/jpeg,image/png,image/webp"
+          onChange={e=>setCoverFile(e.target.files?.[0]||null)}/></label>
+    </section>
+    <section className="ac-panel ac-form ac-podcast-create-end">
+      <div className="wc-buttons"><button type="submit" form="new-media-project" className="btn btn-primary"
+        disabled={busy||!title.trim()}>{busy?'Saving project…':'Create project draft'}</button>
+        <Link to="/projects" className="btn btn-ghost">My projects</Link></div>
+      {progress&&<p role="status">{progress}</p>}
+      {!configured&&<p className="ac-muted">Drafts can be saved now; uploads, AI generation and paid rendering require the hosted API. No processing credits are spent for creating a draft.</p>}
+      {error&&<p role="alert">{error}</p>}
     </section>
   </div>
 }

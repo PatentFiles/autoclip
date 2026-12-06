@@ -130,21 +130,45 @@ def decisions(tracks, main, levels, settings):
             energies.append(np.where(valid, score, -1.0))
         scores = np.array(energies)
         winner = np.argmax(scores, axis=0)
-        active, held = None, FPS * 2
-        for i, idx in enumerate(winner):
-            if (
-                active is None
-                or scores[active, i] < 0
-                or (held >= FPS * 1.5 and scores[idx, i] > scores[active, i] * 1.3 + 0.04)
+        # A short interruption or cross-talk must NOT trigger a cut. Require
+        # sustained evidence from an isolated microphone before selecting a
+        # different camera. The old 1-frame spike selector was unstable.
+        sustained_s = float(settings.get("min_speaker_seconds", 1.5))
+        if not math.isfinite(sustained_s) or not 1 <= sustained_s <= 10:
+            raise ValueError("Speaker-switch hold must be 1–10 seconds.")
+        window_frames = round(FPS * sustained_s)
+        active = None
+        last_change = -window_frames
+        pending, pending_start = None, 0
+        for i, raw in enumerate(winner):
+            idx = int(raw)
+            if active is None or scores[active, i] < 0:
+                active = idx
+                last_change = i
+                pending = None
+            elif (
+                idx != active
+                and scores[idx, i] > max(0.1, scores[active, i] * 1.3 + 0.04)
             ):
-                active, held = int(idx), 0
+                if pending != idx:
+                    pending, pending_start = idx, i
+                # Sustained contender + a meaningful minimum shot duration.
+                if (i - pending_start + 1 >= window_frames
+                        and i - last_change >= window_frames):
+                    active = idx
+                    last_change = pending_start
+                    # Place the actual cut at the start of the confirmed turn,
+                    # not several seconds after the new speaker took the floor.
+                    camera_ids[pending_start:i+1] = [linked[active]["role"]] * (i + 1 - pending_start)
+                    pending = None
+            else:
+                pending = None
             if scores[active, i] > 0.05:
                 camera_ids[i] = linked[active]["role"]
             elif i and camera_ids[i - 1] in cameras:
                 c = cameras[camera_ids[i - 1]]
                 if c["start"] <= clocks[i] < c["start"] + c["duration"] / c["rate"]:
                     camera_ids[i] = c["id"]
-            held += 1
     sponsorship.preserve(keep, camera_ids, settings.get("sponsor_ranges", []), FPS, main["id"])
     if not keep.any():
         raise ValueError("All audio fell below the silence threshold. Lower it or keep silence.")
@@ -249,8 +273,10 @@ def resolve_recordings(tracks, settings, progress):
 def render(tracks, settings, folder: Path, progress):
     tracks, main, levels = resolve_recordings(tracks, settings, progress)
     progress("Planning camera cuts", 0.29)
-    shots = decisions(tracks, main, levels, settings)
+    shots = settings.get('manual_shots') or decisions(tracks, main, levels, settings)
     by_id = {t["id"]: t for t in tracks}
+    if len(shots) > 4000 or any(cam not in by_id or end <= start or start < 0 or end/FPS > main['duration'] + 0.05 for start,end,cam in shots):
+        raise ValueError('Timeline contains invalid or out-of-range edits.')
     has_video = bool(main["width"])
     scale = min(1, 1920 / max(1, main["width"], main["height"]))
     w = max(2, int(main["width"] * scale / 2) * 2)
@@ -349,7 +375,28 @@ def render(tracks, settings, folder: Path, progress):
             ]
         )
     _timeline(tracks, shots, mix, settings["title"], folder / "episode.otio")
+    segments=[]
+    output_position=0
+    for first,last,camera in shots:
+        duration=(last-first)/FPS
+        segments.append({'id':f'shot-{len(segments):05d}',
+                         'camera_id':camera,'start':round(output_position,3),
+                         'end':round(output_position+duration,3),
+                         'source_start':round(first/FPS,3)})
+        output_position+=duration
+    # Keep tiny owner-scoped waveform previews for the web timeline.
+    # 120 RMS bins per source avoid streaming entire multihour media to the browser.
+    waveforms = {}
+    for track_id, samples in levels.items():
+        if len(samples):
+            scale = max(float(np.quantile(samples, .99)), .001)
+            bins = np.array_split(samples, min(120, len(samples)))
+            waveforms[track_id] = [
+                round(min(1.0, float(np.sqrt(np.mean(part * part))) / scale), 3)
+                for part in bins
+            ]
     return {
+        "waveforms": waveforms,
         "sponsor_ranges": sponsorship.map_ranges(settings.get("sponsor_ranges", []), shots, FPS),
         "duration": frames / FPS,
         "shots": len(shots),
@@ -357,4 +404,5 @@ def render(tracks, settings, folder: Path, progress):
         "angles": len({cam for _, _, cam in shots}) if has_video else 0,
         "kind": "video" if has_video else "audio",
         "alignment": [{"name": t["name"], "start": t["start"], "rate": t["rate"]} for t in tracks],
+        "edit_segments": segments,
     }

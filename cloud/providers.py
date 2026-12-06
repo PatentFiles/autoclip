@@ -176,6 +176,31 @@ def submit(client, job, key):
         }
         if production:
             value["production"] = production
+        if kind == "runpod-clip" and int(order.get("max_clips",1))>1:
+            count=int(order["max_clips"])
+            if not 1<=count<=20:
+                raise Rejected("Too many clip outputs requested.")
+            value["max_clips"]=count
+            value["clip_outputs"]=[
+                {"path":f"{job['user_id']}/outputs/{job['id']}-{i}.mp4",
+                 "upload_url":gateway.signed(
+                     f"{job['user_id']}/outputs/{job['id']}-{i}.mp4",upload=True
+                 )[0]}
+                for i in range(2,count+1)
+            ]
+        if kind == 'runpod-podcast' and order.get('studio'):
+            studio=order['studio']
+            value['operation']='podcast-session'
+            value['studio_settings']=studio['settings']
+            value['studio_timeline']=studio.get('timeline')
+            value['studio_recordings']=[
+                {**r,'source_url':gateway.signed(r['path'],ttl=2*3600)[0]}
+                for r in studio['recordings']
+            ]
+            if studio.get('production'):
+                from .production import worker_manifest
+                value['production']=worker_manifest(studio['production'], gateway.signed)
+            value.pop('source_url',None)
         if kind in ("runpod-video", "runpod-scene"):
             value.update(
                 operation="generate-video" if kind == "runpod-video" else "animate-scene",

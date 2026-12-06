@@ -4,7 +4,7 @@ import { cloudDatabase, useCloudSession } from './CloudData'
 import { call, configured } from './client'
 
 type Export = { id:string; project_id:string; storage_path:string|null; created_at:string }
-type Queue = { id:string; export_id:string|null; platform:string; status:string; scheduled_at:string|null; published_url:string|null; last_error:string|null; privacy:string; created_at:string }
+type Queue = { id:string; export_id:string|null; platform:string; status:string; scheduled_at:string|null; published_url:string|null; last_error:string|null; privacy:string; created_at:string; thumbnail_status:string }
 export function CloudPublishingPage(){
   const session=useCloudSession(), db=cloudDatabase()
   const [exports,setExports]=useState<Export[]>([]), [titles,setTitles]=useState<Record<string,string>>({})
@@ -16,7 +16,7 @@ export function CloudPublishingPage(){
     const [a,b,c,d]=await Promise.all([
       db.from('autoclip_exports').select('id,project_id,storage_path,created_at').eq('user_id',session.user.id).order('created_at',{ascending:false}).limit(100),
       db.from('autoclip_projects').select('id,title').eq('user_id',session.user.id).limit(200),
-      db.from('autoclip_upload_queue').select('id,export_id,platform,status,scheduled_at,published_url,last_error,privacy,created_at').eq('user_id',session.user.id).order('created_at',{ascending:false}).limit(100),
+      db.from('autoclip_upload_queue').select('id,export_id,platform,status,scheduled_at,published_url,last_error,privacy,created_at,thumbnail_status').eq('user_id',session.user.id).order('created_at',{ascending:false}).limit(100),
       db.from('autoclip_connections').select('provider,connection_status,account_label').eq('user_id',session.user.id),
     ])
     const failure=a.error||b.error||c.error||d.error
@@ -58,6 +58,7 @@ export function CloudPublishingPage(){
           {!exports.length&&<option value="">No finished video exports yet</option>}
           {exports.map(item=><option key={item.id} value={item.id}>{name(item.id)} · {new Date(item.created_at).toLocaleDateString()}</option>)}
         </select></label>
+        <p className="ac-muted">A thumbnail selected inside the source project is attached to this YouTube upload automatically. Leave it blank to use YouTube's default cover. <Link to={selected?'/projects/'+exports.find(e=>e.id===selected)?.project_id:'/projects'}>Manage project thumbnail</Link>.</p>
         <label>YouTube description<textarea rows={3} maxLength={4900} value={description} onChange={e=>setDescription(e.target.value)} placeholder="Description, hashtags and credits"/></label>
         <div className="ac-publish-form-grid">
           <label>Upload time (blank = next cycle)<input type="datetime-local" value={scheduled} onChange={e=>setScheduled(e.target.value)}/></label>
@@ -75,6 +76,7 @@ export function CloudPublishingPage(){
       {queue.length?queue.map(item=><div className="ac-project-row" key={item.id}>
         <div className="ac-project-row-title"><strong>{name(item.export_id)} · {item.status}</strong>
           <small>{item.scheduled_at?new Date(item.scheduled_at).toLocaleString():'Next worker cycle'} · {item.privacy}</small>
+          <small>Custom thumbnail: {item.thumbnail_status==='applied'?'Applied on YouTube':item.thumbnail_status==='pending'?'Waiting to upload':item.thumbnail_status==='failed'?'Needs manual action':'Not selected'}</small>
           {item.last_error&&<small className="ac-error-text">{item.last_error}</small>}
           {item.published_url&&<a href={item.published_url} target="_blank" rel="noreferrer">Open on YouTube</a>}
         </div>

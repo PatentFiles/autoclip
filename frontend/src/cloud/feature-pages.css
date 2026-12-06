@@ -129,3 +129,65 @@
  .ac-pricing-heading {align-items:flex-start;}
  .ac-pricing-page .ac-summary-grid {grid-template-columns:1fr;}
 }
+
+
+/* Accessible credits flyout and readable, mobile-friendly pricing explanations. */
+.ac-credit-dropdown {position:relative;display:inline-flex;align-items:center;}
+.ac-credit-nav {cursor:pointer;}
+.ac-credit-chevron {opacity:.8;font-size:13px;}
+.ac-credit-popover {position:absolute;top:calc(100% + 14px);right:0;z-index:1000;
+  width:min(376px,calc(100vw - 24px));padding:18px;border:1px solid #5d4e45;
+  border-radius:13px;background:#201d1d;box-shadow:0 18px 65px #000b;color:#f4efeb;}
+.ac-credit-popover-head {display:flex;justify-content:space-between;gap:10px;align-items:center;margin-bottom:18px;}
+.ac-credit-popover-head strong {font-size:17px;}
+.ac-credit-close {display:inline-grid;place-items:center;width:31px;height:31px;border-radius:8px;
+  color:#f4efeb;background:#363032;border:1px solid #524649;font-size:22px;cursor:pointer;}
+.ac-credit-popover > p {font-size:12px;line-height:1.55;color:#bdb3af;margin:14px 0;}
+.ac-credit-popover > .btn {display:block;text-align:center;text-decoration:none;}
+.ac-credit-meter {display:grid;gap:11px;width:100%;min-width:0;}
+.ac-credit-meter-row {display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:end;}
+.ac-credit-meter-row > strong {font-size:23px;font-variant-numeric:tabular-nums;color:#ffcfaf;}
+.ac-credit-meter-row > strong small {font-size:12px;font-weight:450;color:#cbc3bc;}
+.ac-credit-meter-row > span {font-size:12px;color:#d6c2b4;}
+.ac-credit-meter-track {position:relative;overflow:hidden;width:100%;height:11px;
+  border-radius:99px;border:1px solid #5c504a;background:#433c3e;}
+.ac-credit-meter-track > span {display:block;height:100%;background:linear-gradient(90deg,#d08953,#ffc194);
+  border-radius:99px;transition:width .25s ease;}
+.ac-credit-meter-foot {display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;}
+.ac-credit-meter-foot small {font-size:11px;line-height:1.4;color:#b5aaa6;}
+.ac-credit-meter.is-compact .ac-credit-meter-row > strong {font-size:26px;}
+.ac-pricing-page-header {display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;}
+.ac-pricing-home {flex-shrink:0;min-height:39px;display:inline-flex;align-items:center;text-decoration:none;}
+.ac-pricing-page .ac-balance-panel {display:grid;gap:16px;padding:20px;border-radius:11px;background:#221d1c;}
+.ac-pricing-page .ac-balance-panel h2 {font-size:18px;margin:0;}
+.ac-rate-explainer {display:grid;gap:20px;padding:24px;}
+.ac-credit-explainer-heading {max-width:760px;text-align:center;margin:0 auto;display:grid;gap:10px;}
+.ac-credit-explainer-heading > small {font-size:11px;letter-spacing:.15em;color:#d6a078;font-weight:700;}
+.ac-credit-explainer-heading h2 {margin:0;font-size:clamp(20px,3vw,27px);line-height:1.25;}
+.ac-credit-explainer-heading p {margin:0;font-size:14px;line-height:1.65;color:#d0c7c5;}
+.ac-credit-rate {text-align:center;justify-items:center;align-content:center;min-height:128px;gap:8px;}
+.ac-credit-rate > strong {font-size:29px;}
+.ac-credit-rate > span {font-size:13px;color:#f1e6df;font-weight:600;}
+.ac-credit-rate > small {font-size:12px;color:#c7bbb5;}
+.ac-credit-examples {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;}
+.ac-credit-examples > div {display:grid;gap:7px;padding:17px;border:1px solid #4f4140;
+  background:#262021;border-radius:10px;}
+.ac-credit-examples small {font-size:11px;letter-spacing:.09em;color:#d5aa8f;}
+.ac-credit-examples strong {font-size:17px;color:#ffcfab;}
+.ac-credit-examples span {font-size:12px;color:#cbbcb7;line-height:1.6;}
+@media(max-width:720px) {
+ .ac-credit-examples {grid-template-columns:1fr;}
+ .ac-rate-explainer {padding:16px;}
+ .ac-pricing-page-header {align-items:flex-start;}
+ .ac-pricing-home {width:100%;justify-content:center;}
+}
+@media(max-width:600px) {
+ .ac-credit-popover {position:fixed;top:58px;right:10px;left:10px;width:auto;
+   max-height:calc(100dvh - 75px);overflow-y:auto;}
+ .ac-credit-rate {min-height:98px;}
+ .ac-credit-rate-grid {grid-template-columns:repeat(2,minmax(0,1fr)) !important;}
+ .ac-pricing-page .ac-balance-panel {padding:16px;}
+}
+@media(max-width:380px) {
+ .ac-credit-rate-grid {grid-template-columns:1fr !important;}
+}

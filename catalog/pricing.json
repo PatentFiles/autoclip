@@ -16,7 +16,7 @@
       "description": "Organize and edit your own projects without included paid AI or GPU processing.",
       "features": [
         "Cloud project workspace and editing tools",
-        "Manual clip review and timeline editing",
+        "Manual clip review (advanced timeline requires Pro)",
         "Link available storage and social accounts",
         "Up to 3 public YouTube channels to track",
         "No company-funded AI or GPU processing"
@@ -57,7 +57,8 @@
         "50 GB cloud storage and 4 simultaneous jobs",
         "Track up to 30 public YouTube channels",
         "Everything in Regular, including supported integrations",
-        "Scheduled publishing via connected YouTube accounts"
+        "Scheduled publishing via connected YouTube accounts",
+        "Multitrack Timeline Editor — drag cuts, trim clips and edit subtitles"
       ]
     },
     {
@@ -76,7 +77,8 @@
         "200 GB cloud storage and 8 simultaneous jobs",
         "Track up to 100 public YouTube channels",
         "All Pro tools and supported integrations",
-        "Additional credits available via packs"
+        "Additional credits available via packs",
+        "Multitrack Timeline Editor for Pro-level editing"
       ]
     },
     {
@@ -95,7 +97,8 @@
         "500 GB storage and 12 simultaneous jobs",
         "Track up to 250 public YouTube channels",
         "Agency-scale volume within provider quotas",
-        "Sales-supported onboarding and custom quotes"
+        "Sales-supported onboarding and custom quotes",
+        "Pro Multitrack Timeline Editor and editable captions"
       ]
     },
     {
@@ -114,7 +117,8 @@
         "1.5 TB storage and 24 simultaneous jobs",
         "Track up to 500 public YouTube channels",
         "Custom onboarding and capacity planning",
-        "Additional API quota and throughput review required"
+        "Additional API quota and throughput review required",
+        "Pro Multitrack Timeline Editor and editable captions"
       ]
     },
     {
@@ -133,7 +137,8 @@
         "4 TB storage and 40 simultaneous jobs",
         "Track up to 1,000 public YouTube channels",
         "Dedicated capacity and platform quota planning",
-        "Custom integrations and service terms by agreement"
+        "Custom integrations and service terms by agreement",
+        "Pro Multitrack Timeline Editor and editable captions"
       ]
     }
   ],

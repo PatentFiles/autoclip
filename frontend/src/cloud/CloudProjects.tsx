@@ -1,0 +1,215 @@
+import {useCallback,useEffect,useRef,useState} from 'react'
+import {Link,useParams} from 'react-router-dom'
+import {Icon} from '../components/Icon'
+import {MediaPicker,emptyMix,type MediaMix} from './CloudMediaLibrary'
+import {useCloudSession,cloudDatabase} from './CloudData'
+import {call,configured,auth} from './client'
+import {useCloudBalance} from './CloudAccount'
+import {useWorkspace} from '../workspace'
+import type {TrackInfo,PodcastSetup} from './CloudPodcastCreatorV2'
+import {ProjectThumbnailPicker} from './ProjectThumbnailPicker'
+import './studio-media.css'
+
+export type StudioProject={
+  id:string;title:string;kind:'clips'|'podcast'|'video'|'music'|'thumbnail';
+  status:string;archived:boolean;created_at:string;updated_at:string;profile_id:string|null;
+  settings:Record<string,unknown>
+}
+type Export={id:string;project_id:string;storage_path:string|null;created_at:string;metadata:Record<string,unknown>}
+type Job={id:string;status:string;error:string|null;created_at:string;result:Record<string,unknown>|null}
+const groups=[
+  {kind:'clips',label:'Clips',icon:'scissors'},
+  {kind:'podcast',label:'Podcasts',icon:'headset'},
+  {kind:'video',label:'Scene animation',icon:'palette'},
+  {kind:'music',label:'Music videos',icon:'film'},
+] as const
+const cap=(v:string)=>v.charAt(0).toUpperCase()+v.slice(1)
+function format(n:number){return new Date(n*1000).toISOString().slice(11,19)}
+export function CloudProjectsPage(){
+  const session=useCloudSession(),db=cloudDatabase(),{search}=useWorkspace()
+  const [projects,setProjects]=useState<StudioProject[]>([])
+  const [archived,setArchived]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState('')
+  const refresh=useCallback(async()=>{
+    const {data,error:failure}=await db.from('autoclip_projects').select(
+      'id,title,kind,status,archived,created_at,updated_at,profile_id,settings')
+      .eq('user_id',session.user.id).order('created_at',{ascending:false}).limit(500)
+    if(failure)throw failure
+    setProjects((data||[]) as StudioProject[])
+  },[db,session.user.id])
+  useEffect(()=>{void refresh().catch(e=>setError(String(e))).finally(()=>setLoading(false))},[refresh])
+  async function archive(project:StudioProject){
+    const {error:failure}=await db.from('autoclip_projects').update({archived:!project.archived})
+      .eq('user_id',session.user.id).eq('id',project.id)
+    if(failure)setError(failure.message)
+    else await refresh().catch(e=>setError(String(e)))
+  }
+  const filtered=projects.filter(p=>p.archived===archived&&p.title.toLowerCase().includes(search.trim().toLowerCase()))
+  return <div className="studio-page ac-feature-page ac-project-library">
+    <header className="ac-page-heading"><div><h1>My projects</h1><p>Reopen podcasts, short clips, scene animations and music videos. Covers live inside each project.</p></div>
+      <Link className="btn btn-primary" to="/new">+ New project</Link></header>
+    <div className="wc-buttons"><button className="btn btn-ghost" onClick={()=>setArchived(v=>!v)}>
+      {archived?'Show active projects':'Archived projects'}</button></div>
+    {error&&<p role="alert">{error}</p>}
+    {loading?<p role="status">Loading projects…</p>:filtered.length===0?
+      <section className="ac-empty-state"><h2>No {archived?'archived':''} projects yet</h2><p>Start a new project, then reopen it from this organized library.</p><Link to="/new" className="btn btn-primary">New project</Link></section>:
+      groups.map(group=>{
+        const entries=filtered.filter(p=>p.kind===group.kind||(group.kind==='clips'&&p.kind==='thumbnail'))
+        if(!entries.length)return null
+        return <section className="ac-project-kind-group" key={group.kind}>
+          <div className="ac-project-kind-heading"><h2>{group.label}</h2><small>{entries.length} project{entries.length===1?'':'s'}</small></div>
+          <div className="ac-project-kind-list">{entries.map(p=>
+            <div key={p.id} className="ac-project-kind-card">
+              <Link to={'/projects/'+p.id} className="ac-project-kind-link" aria-label={'Open '+p.title}>
+                <Icon name={group.icon}/><div><strong>{p.title}</strong>
+                  <span>{cap(p.status)} · {new Date(p.created_at).toLocaleDateString()}</span>
+                  <small>{p.kind==='podcast'?'Episode & media tracks':p.kind==='thumbnail'?'Artwork':'Project and edit timeline'}</small>
+                </div></Link>
+              <button className="btn btn-ghost" onClick={()=>{void archive(p)}}>{archived?'Restore':'Archive'}</button>
+            </div>)}</div>
+        </section>
+      })}
+  </div>
+}
+export function CloudProjectDetails(){
+  const {projectId}=useParams(),session=useCloudSession(),db=cloudDatabase()
+  const {balance}=useCloudBalance(session)
+  const [project,setProject]=useState<StudioProject|null>(null)
+  const [recordings,setRecordings]=useState<TrackInfo[]>([])
+  const [exports,setExports]=useState<Export[]>([])
+  const [jobs,setJobs]=useState<Job[]>([])
+  const [preview,setPreview]=useState(''),[quote,setQuote]=useState<{credits:number;base:number;multicam_surcharge:number}|null>(null)
+  const [error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false)
+  const [loading,setLoading]=useState(true)
+  const requestId=useRef('')
+  const tier=balance?.paid_until&&new Date(balance.paid_until).getTime()>Date.now()?balance.tier:'free'
+  const pro=['pro','business','enterprise_launch','enterprise_agency','enterprise_network'].includes(tier)
+  const load=useCallback(async()=>{
+    if(!projectId)return
+    const [projectData,recordData,exportData,links]=await Promise.all([
+      db.from('autoclip_projects').select('id,title,kind,status,archived,created_at,updated_at,profile_id,settings')
+        .eq('id',projectId).eq('user_id',session.user.id).maybeSingle(),
+      db.from('autoclip_project_recordings').select('id,project_id,name,media_type,size_bytes,duration_seconds,width,height,audio_count,storage_path,offset_seconds,created_at')
+        .eq('project_id',projectId).eq('user_id',session.user.id).order('created_at'),
+      db.from('autoclip_exports').select('id,project_id,storage_path,created_at,metadata')
+        .eq('project_id',projectId).eq('user_id',session.user.id).order('created_at',{ascending:false}),
+      db.from('autoclip_project_render_links').select('job_id').eq('project_id',projectId).eq('user_id',session.user.id),
+    ])
+    if(projectData.error||recordData.error||exportData.error||links.error)throw Error(
+      projectData.error?.message||recordData.error?.message||exportData.error?.message||links.error?.message)
+    setProject((projectData.data||null) as StudioProject|null)
+    setRecordings((recordData.data||[]) as TrackInfo[])
+    const items=(exportData.data||[]) as Export[]
+    setExports(items)
+    const ids=(links.data||[]).map(item=>item.job_id)
+    if(ids.length){
+      const found=await db.from('autoclip_jobs').select('id,status,error,result,created_at')
+        .eq('user_id',session.user.id).in('id',ids).order('created_at',{ascending:false})
+      if(found.error)throw found.error
+      setJobs((found.data||[]) as Job[])
+    }else setJobs([])
+    if(auth&&items.length&&items[0].storage_path){
+      const signed=await auth.storage.from('autoclip-media')
+        .createSignedUrl(items[0].storage_path,600)
+      if(!signed.error)setPreview(signed.data.signedUrl)
+    }
+  },[db,projectId,session.user.id])
+  useEffect(()=>{
+    let mounted=true
+    void load().catch(e=>{if(mounted)setError(String(e))}).finally(()=>{if(mounted)setLoading(false)})
+    const interval=window.setInterval(()=>{void load().catch(()=>undefined)},30000)
+    return()=>{mounted=false;window.clearInterval(interval)}
+  },[load])
+  async function updateMix(value:MediaMix){
+    if(!project)return
+    const settings={...project.settings,production:value}
+    setProject({...project,settings})
+    const {error:failure}=await db.from('autoclip_projects').update({settings})
+      .eq('id',project.id).eq('user_id',session.user.id)
+    if(failure)setError(failure.message)
+  }
+  async function price(){
+    if(!projectId||busy)return
+    setBusy(true);setError('');setQuote(null)
+    try{
+      const highlight=project?.kind==='clips'
+      const answer=await call<{credits:number;base?:number;multicam_surcharge?:number}>(
+        session,'/v1/studio/projects/'+projectId+(highlight?'/highlights/quote':'/quote'))
+      setQuote({credits:answer.credits,base:answer.base??answer.credits,
+        multicam_surcharge:answer.multicam_surcharge??0})
+    }catch(e){setError(e instanceof Error?e.message:String(e))}
+    finally{setBusy(false)}
+  }
+  async function render(timeline=false){
+    if(!projectId||!quote||busy)return
+    setBusy(true);setError('');setNotice('')
+    try{
+      const res=await call<{job_id:string;status:string}>(
+        session,'/v1/studio/projects/'+projectId+(project?.kind==='clips'?'/highlights/render':'/render'),'POST',
+        {request_id:requestId.current|| (requestId.current=crypto.randomUUID()),
+          max_credits:quote.credits,use_pro_timeline:timeline})
+      setNotice('Episode render '+res.status+'. Job '+res.job_id+
+        '. You can reopen this project to watch progress.')
+      setQuote(null);await load()
+    }catch(e){setError(e instanceof Error?e.message:String(e))}
+    finally{setBusy(false)}
+  }
+  if(loading)return <div className="studio-page" role="status">Loading your project…</div>
+  if(!project)return <div className="studio-page ac-empty-state"><h2>Project unavailable</h2><Link to="/projects">My projects</Link>{error&&<p role="alert">{error}</p>}</div>
+  const kind=groups.find(g=>g.kind===project.kind)
+  const settings=project.settings as Partial<PodcastSetup>
+  const hasEpisode=!!settings.main
+  const lastJob=jobs[0]
+  const done=project.status==='completed'||exports.length>0
+  const canEdit=done&&project.kind!=='thumbnail'&&pro
+  return <div className="studio-page ac-feature-page ac-studio-detail">
+    <header className="ac-page-heading"><div><small>{kind?.label} / Project</small><h1>{project.title}</h1>
+      <p>{cap(project.status)} · Created {new Date(project.created_at).toLocaleDateString()}</p></div>
+      <Link to="/projects" className="btn btn-ghost">← My projects</Link></header>
+    <section className="ac-panel ac-form">
+      <h2>{done?'Completed export':'Project draft & recordings'}</h2>
+      {preview&&<div className="ac-editor-player">{exports[0]?.metadata?.kind==='audio'?
+        <audio src={preview} controls/>:<video src={preview} controls playsInline/>}</div>}
+      {recordings.length>0&&<div className="ac-media-library-rows">{recordings.map((r,i)=>
+        <div className="ac-project-row" key={r.id}><div className="ac-project-row-title">
+          <strong>{i+1}. {r.name}</strong><small>{r.media_type} · {format(r.duration_seconds)} · {r.audio_count?'audio available':'silent camera'}</small>
+        </div></div>)}</div>}
+      {lastJob&&<p>Latest processing job: {cap(lastJob.status)}
+        {lastJob.error&&<span className="ac-error-text"> · {lastJob.error}</span>}</p>}
+      <div className="ac-project-detail-actions">
+        {canEdit&&<Link to={'/projects/'+project.id+'/edit'} className="btn btn-primary">Open Multitrack Timeline Editor</Link>}
+        {!canEdit&&project.kind!=='thumbnail'&&<Link to="/billing" className="btn btn-ghost">{pro?'Timeline after export':'Pro: unlock Multitrack Timeline'}</Link>}
+        {done&&project.kind==='podcast'&&<Link to={'/new?mode=clips&source_project='+project.id}
+          className="btn btn-ghost">Start clips from this episode</Link>}
+        {done&&preview&&<a className="btn btn-ghost" href={preview} target="_blank" rel="noreferrer">Open long-form export</a>}
+      </div>
+    </section>
+    {project.kind==='podcast'&&!hasEpisode&&<section className="ac-panel ac-form"><h2>Continue podcast setup</h2>
+      <p>Finish uploading and assigning cameras and microphones before creating this episode.</p>
+      <Link className="btn btn-primary" to={'/new?mode=podcast&draft='+project.id}>Resume camera / mic setup</Link></section>}
+    {(project.kind==='podcast'||project.kind==='clips')&&<section className="ac-panel ac-form">
+      <h2>{project.kind==='podcast'?'Generate the finished episode':project.settings.source_project?'Generate clips from this podcast':'Generate clips from source media'}</h2>
+      <p>{project.kind==='podcast'?'Keep the complete podcast for long-form publishing. Automatic edits remove dead air, synchronize the inputs and select sustained active-speaker cameras when mic channels are separated.':project.settings.source_project?'Process the completed podcast export directly—without downloading and uploading the same large file twice.':'Find short-form highlights in the uploaded source or linked YouTube video. Processing requires the hosted clipping worker.'}</p>
+      <div className="wc-buttons">
+        <button className="btn btn-primary" disabled={!configured||busy||(project.kind==='podcast'&&(!hasEpisode||!recordings.length))}
+          onClick={()=>{void price()}}>{busy?'Checking…':'Get processing quote'}</button>
+        {done&&pro&&<Link to={'/projects/'+project.id+'/edit'} className="btn btn-ghost">Refine edit in Pro timeline</Link>}
+      </div>
+      {quote&&<div className="ac-render-price"><div><strong>{quote.credits.toLocaleString()} credits</strong>
+        <small>Base {quote.base} + extra camera/microphone charge {quote.multicam_surcharge}</small></div>
+        <button className="btn btn-primary" disabled={busy||(balance?.credits_available??0)<quote.credits}
+          onClick={()=>{void render(false)}}>{project.kind==='clips'?'Confirm & generate clips':'Confirm & render episode'}</button>
+        {(balance?.credits_available??0)<quote.credits&&<Link to="/billing">Add credits</Link>}
+      </div>}
+      {project.kind==='podcast'&&!hasEpisode&&<p className="ac-muted">This is a saved draft. Return to New project to finish the episode information.</p>}
+      {!configured&&<p className="ac-muted">The hosted API and RunPod worker must be deployed to process this project.</p>}
+    </section>}
+    {project.kind!=='thumbnail'&&<section className="ac-panel ac-form"><h2>Project thumbnail (optional)</h2>
+      <ProjectThumbnailPicker projectId={project.id} hasVideo={done}/></section>}
+    <MediaPicker profileId={project.profile_id||undefined} mix={{
+      ...emptyMix,...(settings.production||{}),
+    }} onChange={v=>{void updateMix(v)}} compact/>
+    {project.kind==='thumbnail'&&<p className="ac-muted">Thumbnail projects use the image editor; they do not need a video timeline.</p>}
+    {project.kind!=='podcast'&&<p className="ac-muted">Projects share profile intros, outros and music. Scene Animation and Music Video timelines are available for completed output on Pro or higher; rendering requires the corresponding configured AI worker.</p>}
+    {notice&&<p role="status">{notice}</p>}{error&&<p role="alert">{error}</p>}
+  </div>
+}

@@ -41,6 +41,7 @@ export type Account = {
   tier: string
   credits_available: number
   credits_reserved: number
+  credits_granted_total?: number
   credit_debt?: number
   paid_until: string | null
   providers: string[]

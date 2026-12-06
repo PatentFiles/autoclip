@@ -68,6 +68,7 @@ class Order(BaseModel):
     seconds: int = Field(default=5, ge=1, le=7200)
     aspect: Literal["16:9", "9:16", "1:1"] = "16:9"
     production_preset_id: UUID | None = None
+    max_clips: int = Field(default=1,ge=1,le=20)
     max_credits: int | None = Field(default=None, ge=0)
     source_path: str | None = Field(default=None, max_length=300)
 
@@ -76,6 +77,8 @@ class Order(BaseModel):
 
     @model_validator(mode="after")
     def verify(self):
+        if self.capability != "runpod-clip" and self.max_clips != 1:
+            raise ValueError("Multiple highlights are supported only for clipping")
         c = CAPS.get(self.capability)
         if c is None:
             raise ValueError("Unknown capability")
@@ -114,7 +117,8 @@ def production_surcharge(order, production=None):
         or not any(k in production for k in ("intro", "outro", "music"))
     ):
         return 0
-    return max(0, int(os.getenv("CREDITS_RUNPOD_PRODUCTION") or pricing.catalog()["production_surcharge"]))
+    base=max(0,int(os.getenv("CREDITS_RUNPOD_PRODUCTION") or pricing.catalog()["production_surcharge"]))
+    return base * (order.max_clips if order.capability=="runpod-clip" else 1)
 
 
 def quote(order, production=None):
@@ -128,7 +132,8 @@ def quote(order, production=None):
     units = order.seconds if CAPS[order.capability].maximum > 1 else 1
     if order.capability in ("runpod-clip", "runpod-podcast"):
         units = math.ceil(units / 60)
-    return math.ceil(units * rate) + production_surcharge(order, production)
+    return (math.ceil(units * rate) + production_surcharge(order,production)
+            + (order.max_clips - 1 if order.capability=="runpod-clip" else 0))
 
 
 def envelope(uid, provider, raw=None, blob=None):

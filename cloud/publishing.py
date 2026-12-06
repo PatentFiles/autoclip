@@ -5,6 +5,9 @@ the job is put in manual review rather than automatically posting a duplicate.
 """
 import logging
 import os
+import re
+import subprocess
+from pathlib import PurePosixPath
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
@@ -49,7 +52,7 @@ def schedule(uid: UUID, req: PublishRequest):
         if used >= maximum:
             raise HTTPException(429, "Daily publishing queue limit reached for your plan.")
         file = db.execute(
-            "select e.id,e.storage_path,p.title from public.autoclip_exports e "
+            "select e.id,e.project_id,e.storage_path,p.title from public.autoclip_exports e "
             "join public.autoclip_projects p on p.id=e.project_id and p.user_id=e.user_id "
             "where e.id=%s and e.user_id=%s", (req.export_id, uid),
         ).fetchone()
@@ -63,12 +66,24 @@ def schedule(uid: UUID, req: PublishRequest):
         ).fetchone()
         if not authorized:
             raise HTTPException(409, "Connect your YouTube channel under Social accounts first.")
+        # Snapshot the project's selected cover at scheduling time. A video
+        # can publish successfully even when no custom thumbnail exists.
+        cover = db.execute(
+            "select storage_path from public.autoclip_project_thumbnails "
+            "where project_id=%s and user_id=%s",
+            (file["project_id"], uid),
+        ).fetchone()
+        cover_path = cover["storage_path"] if cover else None
+        if cover_path and not cover_path.startswith(str(uid) + "/"):
+            raise HTTPException(403, "Thumbnail belongs to another account.")
         inserted = db.execute(
             "insert into public.autoclip_upload_queue"
-            "(user_id,export_id,platform,status,scheduled_at,caption,privacy)"
-            " values(%s,%s,'youtube','scheduled',%s,%s,%s)"
+            "(user_id,export_id,platform,status,scheduled_at,caption,privacy,"
+            "thumbnail_path,thumbnail_status)"
+            " values(%s,%s,'youtube','scheduled',%s,%s,%s,%s,%s)"
             " returning id",
-            (uid, req.export_id, when, req.description, req.privacy),
+            (uid, req.export_id, when, req.description, req.privacy,
+             cover_path, 'pending' if cover_path else 'not_requested'),
         ).fetchone()
     return {"id": inserted["id"], "status": "scheduled"}
 
@@ -184,6 +199,58 @@ def upload_chunk(http, url, payload, start, total):
     return answer
 
 
+def set_youtube_thumbnail(uid, path, video_url):
+    """Attach a private project cover AFTER YouTube has confirmed the video ID.
+
+    A thumbnail error must NEVER cause us to reupload or duplicate the video.
+    WebP is converted to JPEG since the YouTube upload API accepts JPEG/PNG.
+    """
+    video_id = video_url.rsplit("=", 1)[-1]
+    if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id):
+        raise ValueError("YouTube video ID not verified.")
+    if not path or not path.startswith(str(uid) + "/"):
+        raise ValueError("Thumbnail path not owned by the publisher.")
+    ext = PurePosixPath(path).suffix.lower()
+    if ext not in ('.jpg', '.jpeg', '.png', '.webp'):
+        raise ValueError("Unsupported custom thumbnail format.")
+    with store.connection() as db:
+        obj = db.execute(
+            "select metadata from storage.objects where bucket_id='autoclip-media' and name=%s",
+            (path,),
+        ).fetchone()
+        size = int(((obj or {}).get("metadata") or {}).get("size") or 0)
+        if not 4 <= size <= 2 * 1024 * 1024:
+            raise ValueError("The saved thumbnail is missing or exceeds 2 MB.")
+        token = integrations.load_token(db, uid, "youtube")
+    url, _token = gateway.signed(path, ttl=600)
+    with httpx.Client(timeout=httpx.Timeout(30, read=60), follow_redirects=False) as http:
+        image_response = http.get(url)
+        image_response.raise_for_status()
+        blob = image_response.content
+        if len(blob) != size:
+            raise ValueError("The thumbnail changed since it was saved.")
+        if ext == '.webp':
+            converted = subprocess.run(
+                ['ffmpeg', '-nostdin', '-hide_banner', '-loglevel', 'error',
+                 '-f', 'image2pipe', '-i', 'pipe:0', '-frames:v', '1',
+                 '-f', 'image2pipe', '-vcodec', 'mjpeg', 'pipe:1'],
+                input=blob, capture_output=True, timeout=30, check=True,
+            )
+            blob, mime = converted.stdout, 'image/jpeg'
+        else:
+            mime = 'image/png' if ext == '.png' else 'image/jpeg'
+        if not 4 <= len(blob) <= 2 * 1024 * 1024:
+            raise ValueError("Thumbnail conversion exceeds the upload size limit.")
+        answer = http.post(
+            'https://youtube.googleapis.com/upload/youtube/v3/thumbnails/set',
+            params={'videoId': video_id, 'uploadType': 'media'},
+            headers={'Authorization': 'Bearer ' + token, 'Content-Type': mime},
+            content=blob,
+        )
+        if not answer.is_success:
+            raise RuntimeError('YouTube did not accept the custom thumbnail.')
+
+
 def run_once():
     job = claim()
     if not job:
@@ -191,11 +258,26 @@ def run_once():
     job_id = job["id"]
     try:
         url = youtube_upload(job)
+        thumbnail_status = 'not_requested'
+        thumbnail_error = None
+        if job.get('thumbnail_path'):
+            thumbnail_status = 'pending'
+            try:
+                set_youtube_thumbnail(job['user_id'], job['thumbnail_path'], url)
+                thumbnail_status = 'applied'
+            except Exception:
+                # Video already exists! Preserve its published status and URL,
+                # surface a manual thumbnail fix instead of retrying the video.
+                log.exception('Custom thumbnail not applied to published video %s', job_id)
+                thumbnail_status = 'failed'
+                thumbnail_error = ('Video published successfully, but YouTube did not apply '
+                                   'the custom thumbnail. Set it manually in YouTube Studio.')
         with store.connection() as db:
             db.execute(
                 "update public.autoclip_upload_queue set status='published',"
-                "published_url=%s,published_at=now(),last_error=null where id=%s",
-                (url, job_id),
+                "published_url=%s,published_at=now(),last_error=%s,"
+                "thumbnail_status=%s where id=%s",
+                (url, thumbnail_error, thumbnail_status, job_id),
             )
         log.info("YouTube upload finished for queue item %s", job_id)
     except Exception as exc:

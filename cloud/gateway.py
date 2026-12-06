@@ -60,12 +60,24 @@ def signed(path, *, upload=False, ttl=3600):
     return api + relative, token
 
 
-def store_image(path, raw):
+def store_image(path, raw, content_type="image/png"):
+    if content_type not in ("image/png", "image/jpeg"):
+        raise ValueError("Unsupported image content type.")
     response = httpx.post(
         origin() + "/storage/v1/object/autoclip-media/" + quote(path, safe="/"),
         content=raw,
-        headers={**headers(), "Content-Type": "image/png"},
+        headers={**headers(), "Content-Type": content_type},
         timeout=45,
     )
     if not response.is_success:
         raise RuntimeError("Unable to save generated image.")
+
+
+def remove_media(path):
+    """Delete one owner-validated storage object using the server credential."""
+    response = httpx.delete(
+        origin() + "/storage/v1/object/autoclip-media/" + quote(path, safe="/"),
+        headers=headers(), timeout=20,
+    )
+    if response.status_code not in (200, 204, 404):
+        raise RuntimeError("Private media could not be removed.")

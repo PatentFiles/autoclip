@@ -8,6 +8,9 @@ import { CloudReferralsPage } from './CloudReferrals'
 import { CloudIntegrationsPage } from './CloudIntegrations'
 import { CloudMonitoringPage } from './CloudMonitoring'
 import { CloudPublishingPage } from './CloudPublishing'
+import { CloudProjectsPage,CloudProjectDetails } from './CloudProjects'
+import { CloudTimelineEditor } from './CloudTimelineEditor'
+import { ProfileMediaLibrary } from './CloudMediaLibrary'
 import { auth } from './client'
 import { CloudSessionContext, cloudDatabase, useCloudSession, asError } from './CloudData'
 
@@ -60,6 +63,7 @@ function CloudSection({section}:{section:Section}){
   const [notice,setNotice]=useState('')
   const [name,setName]=useState('')
   const [archived,setArchived]=useState(false)
+  const [selectedProfile,setSelectedProfile]=useState('')
   const [revision,setRevision]=useState(0)
   const table=section==='projects'||section==='library'?'autoclip_projects':
     section==='profiles'?'autoclip_profiles':
@@ -116,6 +120,13 @@ function CloudSection({section}:{section:Section}){
         <button className="btn btn-primary" disabled={!name.trim()}>Save</button></form>
     </section>}
     {section==='profiles' && <section className="ac-panel ac-form"><h2>Connected accounts</h2><p>Manage file storage and social publishers from one place.</p><div className="wc-buttons"><Link className="btn btn-primary" to="/integrations">Cloud storage</Link><Link className="btn btn-ghost" to="/socials">Social accounts</Link></div></section>}
+    {section==='profiles'&&rows.length>0&&<section className="ac-panel ac-form"><h2>Profile media collection</h2>
+      <p>Select an artist profile to manage reusable intros, outros and background music.</p>
+      <select value={selectedProfile||String(rows.find(r=>r.active)?.id||rows[0].id)} onChange={e=>setSelectedProfile(e.target.value)}>
+        {rows.map(row=><option value={String(row.id)} key={String(row.id)}>{String(row.name)}</option>)}
+      </select>
+      <ProfileMediaLibrary key={selectedProfile||String(rows.find(r=>r.active)?.id||rows[0].id)} profileId={selectedProfile||String(rows.find(r=>r.active)?.id||rows[0].id)}/>
+    </section>}
     {error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
     {loading?<div className="ac-empty-state">Loading workspace…</div>:items.length?
       <section className="ac-panel ac-form">
@@ -138,6 +149,9 @@ const router=createHashRouter([{
   path:'/',element:<CloudLayout/>,children:[
     {index:true,element:<Navigate to="/new" replace/>},
     {path:'new',element:<CloudNewProject/>},
+    {path:'projects',element:<CloudProjectsPage/>},
+    {path:'projects/:projectId',element:<CloudProjectDetails/>},
+    {path:'projects/:projectId/edit',element:<CloudTimelineEditor/>},
     {path:'billing',element:<CloudPricingPage/>},
     {path:'referrals',element:<CloudReferralsPage/>},
     {path:'integrations',element:<CloudIntegrationsPage/>},
@@ -146,7 +160,7 @@ const router=createHashRouter([{
     {path:'dropbox',element:<CloudIntegrationsPage/>},
     {path:'monitoring',element:<CloudMonitoringPage/>},
     {path:'upload',element:<CloudPublishingPage/>},
-    ...(['projects','library','profiles','rewards','settings'] as Section[])
+    ...(['library','profiles','rewards','settings'] as Section[])
       .map(section=>({path:section,element:<CloudSection section={section}/> })),
     {path:'*',element:<Navigate to="/new" replace/>}
   ]

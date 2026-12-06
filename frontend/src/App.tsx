@@ -107,7 +107,7 @@ export function App({cloudMode=false,cloudLabel='My workspace',onCloudSignOut}: 
         </ul> : <ul className="ac-info-list">
           <li>Start a project from Google Drive, a YouTube link, or a file on your computer. Track its progress from My projects.</li>
           <li>Open the clip editor to scrub through the video, correct captions, add a watermark, and choose a thumbnail.</li>
-          <li>Use the Podcast tab for multi-camera or audio-only episodes. Scene animation regenerates video. Music video builds a storyboard from a song, and Thumbnails works from a selected frame.</li>
+          <li>Build multi-camera or audio-only shows in Podcast, and create scene animations or music videos in their own project types. Optional thumbnails are created inside the project you are editing.</li>
           <li><a href="/api/studio/creative-guide" target="_blank" rel="noreferrer">Open the Creative Studio guide ↗</a></li>
           <li>Connect your accounts in Profiles, then choose edited exports and destinations in Upload queue.</li>
         </ul>}

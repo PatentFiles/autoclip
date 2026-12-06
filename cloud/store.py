@@ -85,14 +85,21 @@ def reserve(db, uid, order, enabled):
         ).fetchone()
     ):
         raise HTTPException(409, "Connect your own provider API key first.")
-    if order.source_path and (
-        not order.source_path.startswith(str(uid) + "/uploads/")
-        or not db.execute(
+    if order.source_path:
+        # A completed, owner-scoped export can be passed straight into the
+        # clipping worker; copying multi-GB podcasts to another bucket is wasteful.
+        uploads=order.source_path.startswith(str(uid)+"/uploads/")
+        exports=order.source_path.startswith(str(uid)+"/outputs/")
+        exported=exports and db.execute(
+            "select 1 from public.autoclip_exports where user_id=%s and storage_path=%s",
+            (uid,order.source_path),
+        ).fetchone()
+        exists=db.execute(
             "select name from storage.objects where bucket_id='autoclip-media' and name=%s",
             (order.source_path,),
         ).fetchone()
-    ):
-        raise HTTPException(404, "Source file is unavailable.")
+        if (not (uploads or exported)) or not exists:
+            raise HTTPException(404, "Source file is unavailable.")
     count = db.execute(
         (
             "select count(*) as n from public.autoclip_jobs\n                        "
@@ -120,6 +127,7 @@ def reserve(db, uid, order, enabled):
     amount = quote(order, data.get("production"))
     if order.funding == "company" and order.capability in ("runpod-clip", "runpod-podcast"):
         data["_mix_surcharge"] = production_surcharge(order, data.get("production"))
+        data["_clip_surcharge"] = (order.max_clips-1 if order.capability=="runpod-clip" else 0)
         data["_rate_per_minute"] = str(
             pricing.rate(order.capability)
         )
@@ -162,14 +170,16 @@ def settle(db, jid, success, *, result=None, error=None):
         charge = min(
             reserved,
             math.ceil(rate * math.ceil(seconds / 60))
-            + int(row["payload"].get("_mix_surcharge", 0)),
+            + int(row["payload"].get("_mix_surcharge", 0))
+            + int(row["payload"].get("_clip_surcharge", 0))
+            + int(row["payload"].get("_studio_surcharge", 0)),
         )
     balance_change(db, row["user_id"], reserved - charge)
     db.execute(
         "update public.autoclip_accounts set credits_reserved=credits_reserved-%s where user_id=%s",
         (reserved, row["user_id"]),
     )
-    return db.execute(
+    settled = db.execute(
         (
             "update public.autoclip_jobs set "
             "status=%s,charged_credits=%s,result=%s,error=%s,updated_at=now()\n           "
@@ -183,6 +193,11 @@ def settle(db, jid, success, *, result=None, error=None):
             jid,
         ),
     ).fetchone()
+    # Projects, long-form exports, and first-pass edit timelines are updated
+    # only from a trusted, settled worker result in the same transaction.
+    from .studio import finalize_project
+    finalize_project(db, jid, success, result)
+    return settled
 
 
 def balance_change(db, uid, delta):

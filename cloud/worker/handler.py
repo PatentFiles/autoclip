@@ -111,7 +111,7 @@ def process(job, folder):
 
     uid = str(UUID(job["job_id"]))
     operation = job["operation"]
-    if operation not in {"clip", "podcast", "generate-video", "animate-scene"}:
+    if operation not in {"clip", "podcast", "podcast-session", "generate-video", "animate-scene"}:
         raise ValueError("Unsupported operation.")
     limit = min(MAX_SECONDS, int(job["max_source_seconds"]))
     target = storage_url(job["output_url"], "PUT")
@@ -126,6 +126,9 @@ def process(job, folder):
     ):
         raise ValueError("Unexpected output destination.")
     result = folder / "finished.mp4"
+    if operation == "podcast-session":
+        from studio import render_session
+        return render_session(job,folder,target,output_path,download,storage_url,upload_result)
     if operation in {"generate-video", "animate-scene"}:
         duration = int(job["output_seconds"])
         if (
@@ -148,11 +151,14 @@ def process(job, folder):
     else:
         raw = folder / "upload"
         path = urlsplit(storage_url(job["source_url"], "GET")).path
-        prefix = "/storage/v1/object/sign/autoclip-media/" + owner + "/uploads/"
+        prefix = "/storage/v1/object/sign/autoclip-media/" + owner + "/"
+        if not path.startswith(prefix):
+            raise ValueError("Source does not belong to this job's account.")
+        remainder = path[len(prefix):]
         if (
-            not path.startswith(prefix)
-            or not re.fullmatch(r"[A-Za-z0-9._-]+", path[len(prefix) :])
-            or path[len(prefix) :] in {".", ".."}
+            not (remainder.startswith("uploads/") or remainder.startswith("outputs/"))
+            or not re.fullmatch(r"(?:uploads|outputs)/[A-Za-z0-9._-]+", remainder)
+            or remainder.endswith(("/.", "/.."))
         ):
             raise ValueError("Source does not belong to this job's account.")
         download(job["source_url"], raw)

@@ -4,7 +4,6 @@ import { Icon } from '../components/Icon'
 import { useStudio } from '../studio'
 import { Ingest } from './Ingest'
 import { PodcastStudio } from './PodcastStudio'
-import { RestyleStudio } from './RestyleStudio'
 import { SceneStudio } from './SceneStudio'
 import { MusicVideoStudio } from './MusicVideoStudio'
 import { CloudModePanel } from '../cloud/CloudProjectMode'
@@ -33,12 +32,6 @@ const modes = [
     title: 'Music video',
     icon: 'film',
     help: 'Plan shots around your song, generate the visuals, and assemble the finished music video.',
-  },
-  {
-    id: 'thumbnail',
-    title: 'Thumbnails',
-    icon: 'picture',
-    help: 'Choose a frame from your footage and export a cover image.',
   },
 ] as const
 type Mode = (typeof modes)[number]['id']
@@ -83,6 +76,7 @@ function ProjectModes({cloudMode=false}:{cloudMode?:boolean}) {
     const next = new URLSearchParams(params)
     if (mode === 'clips') next.delete('mode')
     else next.set('mode', mode)
+    next.delete('draft')
     setParams(next, { state: location.state, preventScrollReset: true })
   }
   function navigate(e: KeyboardEvent, index: number) {
@@ -137,23 +131,7 @@ function ProjectModes({cloudMode=false}:{cloudMode?:boolean}) {
             onKeyDown={(e) => navigate(e, i)}
             onClick={() => select(m.id)}
           >
-            {m.icon === 'picture' ? (
-              <svg
-                width="18"
-                height="18"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.6"
-                aria-hidden="true"
-              >
-                <rect x="3" y="4" width="18" height="16" rx="2" />
-                <circle cx="9" cy="9" r="1.5" />
-                <path d="m4 18 5-5 3 3 4-6 5 6" />
-              </svg>
-            ) : (
-              <Icon name={m.icon} />
-            )}
+            <Icon name={m.icon} />
             <span>{m.title}</span>
           </button>
         ))}
@@ -174,10 +152,8 @@ function ProjectModes({cloudMode=false}:{cloudMode?:boolean}) {
               <PodcastStudio />
             ) : m.id === 'video' ? (
               <SceneStudio />
-            ) : m.id === 'music' ? (
-              <MusicVideoStudio />
             ) : (
-              <RestyleStudio kind="thumbnail" />
+              <MusicVideoStudio />
             ))}
         </section>
       ))}

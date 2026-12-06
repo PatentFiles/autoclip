@@ -13,7 +13,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import gateway, store
+from . import gateway, store, music
+from .core import live_tier
 
 KINDS = ("intro", "outro", "music")
 MEDIA = {".mp4", ".mov", ".mkv", ".webm", ".m4a", ".mp3", ".wav", ".aac", ".flac", ".aiff"}
@@ -26,13 +27,14 @@ class Media(BaseModel):
     path: str = Field(max_length=250)
     name: str = Field(min_length=1, max_length=140)
     shared: bool = False
+    profile_id: UUID | None = None
 
 
 class Mix(BaseModel):
     model_config = ConfigDict(extra="forbid")
     intro: UUID | None = None
     outro: UUID | None = None
-    music: UUID | None = None
+    music: UUID | str | None = None
     gain_db: float = Field(default=-24, ge=-45, le=-12, allow_inf_nan=False)
 
 
@@ -76,6 +78,16 @@ def resolve(db, uid, mix):
         aid = getattr(mix, kind)
         if aid is None:
             continue
+        if kind == 'music' and str(aid) in music.BEDS:
+            tier = live_tier(store.account(db, uid), __import__('datetime').datetime.now(__import__('datetime').UTC))
+            if not music.included(tier):
+                raise HTTPException(403, 'The included music library requires Pro or higher.')
+            result[kind] = {'builtin_id': str(aid)}
+            continue
+        try:
+            aid = UUID(str(aid))
+        except ValueError as exc:
+            raise HTTPException(422, 'Invalid production media selection.') from exc
         r = row_for(db, uid, aid)
         if r["kind"] != kind:
             raise HTTPException(422, "Choose media from the matching production category.")
@@ -100,11 +112,12 @@ def worker_manifest(item, signer):
     if not item:
         return None
     return {
-        "gain_db": item["gain_db"],
+        'gain_db': item['gain_db'],
         **{
-            k: {"url": signer(item[k]["path"], ttl=7200)[0], "size_bytes": item[k]["size_bytes"]}
-            for k in KINDS
-            if k in item
+            k: ({'builtin_id': item[k]['builtin_id']} if 'builtin_id' in item[k]
+                else {'url': signer(item[k]['path'], ttl=7200)[0],
+                      'size_bytes': item[k]['size_bytes']})
+            for k in KINDS if k in item
         },
     }
 
@@ -114,21 +127,28 @@ def build_router(user_dependency):
     uid_dep = Depends(user_dependency)
 
     @router.get("")
-    def library(uid: UUID = uid_dep):
+    def library(profile_id: UUID | None = None, uid: UUID = uid_dep):
         with store.connection() as db:
             row = store.account(db, uid)
-            store.require_plan(row)
+            tier = store.require_plan(row)
+            if profile_id:
+                owned = db.execute('select 1 from public.autoclip_profiles where id=%s and user_id=%s', (profile_id,uid)).fetchone()
+                if not owned:
+                    raise HTTPException(404, 'Artist profile not found.')
             rows = db.execute(
-                """select id,kind,name,shared from autoclip_private.production_assets
-                where user_id=%s or (shared and kind='music') order by lower(name),id""",
-                (uid,),
+                """select id,kind,name,shared,profile_id from autoclip_private.production_assets
+                where ((user_id=%s and (%s::uuid is null or profile_id=%s or profile_id is null))
+                  or (shared and kind='music')) order by lower(name),id""",
+                (uid,profile_id,profile_id),
             ).fetchall()
+            rows = [*rows, *music.listings(tier)]
             default = db.execute(
                 """select id,mix from autoclip_private.production_presets
                 where user_id=%s and is_default""",
                 (uid,),
             ).fetchone()
-        return {"assets": rows, "default": default, "can_share": administrator(uid)}
+        return {'assets': rows, 'default': default, 'can_share': administrator(uid),
+                'included_music': music.included(tier)}
 
     @router.post("/assets", status_code=201)
     def register(data: Media, uid: UUID = uid_dep):
@@ -138,6 +158,10 @@ def build_router(user_dependency):
             raise HTTPException(403, "Only catalog administrators can share backing tracks.")
         with store.connection() as db:
             store.require_plan(store.account(db, uid, True))
+            if data.profile_id and not db.execute(
+                'select 1 from public.autoclip_profiles where id=%s and user_id=%s',
+                (data.profile_id, uid)).fetchone():
+                raise HTTPException(404, 'Artist profile was not found.')
             obj = db.execute(
                 """select metadata from storage.objects where bucket_id='autoclip-media'
                                 and name=%s""",
@@ -165,11 +189,10 @@ def build_router(user_dependency):
                 return existing
             return db.execute(
                 (
-                    "insert into autoclip_private.production_assets(user_id,kind,name,pat"
-                    "h,size_bytes,shared)\n                values(%s,%s,%s,%s,%s,%s) "
-                    "returning id,kind,name,shared"
+                    "insert into autoclip_private.production_assets(user_id,kind,name,path,size_bytes,shared,profile_id) "
+                    "values(%s,%s,%s,%s,%s,%s,%s) returning id,kind,name,shared,profile_id"
                 ),
-                (uid, data.kind, data.name.strip(), data.path, int(size), data.shared),
+                (uid, data.kind, data.name.strip(), data.path, int(size), data.shared, data.profile_id),
             ).fetchone()
 
     @router.get("/assets/{asset_id}/preview")

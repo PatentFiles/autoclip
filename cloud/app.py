@@ -13,7 +13,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, SecretStr
 
-from . import billing, gateway, store, integrations, monitoring, referrals, publishing, pricing
+from . import billing, gateway, store, integrations, monitoring, referrals, publishing, pricing, studio, thumbnails
 from .core import CAPS, PRODUCTS, SECRET_ENV, Order, envelope, live_tier, quote, rate_configured
 from .production import build_router
 
@@ -67,12 +67,18 @@ def get_account(uid: UUID = Depends(user)):
         keys = db.execute(
             "select provider from autoclip_private.credentials where user_id=%s", (uid,)
         ).fetchall()
+        grants = db.execute(
+            "select coalesce(sum(credits-reversed),0) as granted_total "
+            "from autoclip_private.grants where user_id=%s", (uid,)
+        ).fetchone()
     return {
         "user_id": uid,
         "tier": live_tier(row, datetime.now(UTC)),
         "paid_until": row["paid_until"],
         "credits_available": row["credits_available"],
         "credits_reserved": row["credits_reserved"],
+        # Verified lifetime credits issued including packs and rollover, less reversals.
+        "credits_granted_total": max(0, int(grants["granted_total"])),
         "credit_debt": row["credit_debt"],
         # The displayed offer must agree with the verified Stripe grant.
         "offers": pricing.plans() + pricing.packs(),
@@ -223,6 +229,7 @@ def upload(data: Upload, uid: UUID = Depends(user)):
         ".aac",
         ".flac",
         ".aiff",
+        ".png", ".jpg", ".jpeg", ".webp",
     ):
         raise HTTPException(422, "Unsupported media extension.")
     path = f"{uid}/uploads/{uuid4()}{ext}"
@@ -296,3 +303,5 @@ def job(jid: UUID, uid: UUID = Depends(user)):
 
 
 app.include_router(build_router(user))
+app.include_router(studio.build_router(user, available))
+app.include_router(thumbnails.build_router(user, available))
