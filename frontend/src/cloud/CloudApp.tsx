@@ -30,31 +30,48 @@ const message = (err: unknown) =>
   err instanceof Error ? err.message : String(err)
 
 function SignIn() {
-  const [email, setEmail] = useState(''),
-    [notice, setNotice] = useState(''),
-    [sending, setSending] = useState(false)
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [notice, setNotice] = useState('')
+  const [sending, setSending] = useState(false)
   const [signup, setSignup] = useState(false)
+
   async function submit(e: FormEvent) {
     e.preventDefault()
     if (!auth || sending) return
-    setSending(true)
     setNotice('')
+    if (signup && password !== confirmPassword) {
+      setNotice('Passwords do not match.')
+      return
+    }
+    setSending(true)
     try {
-      const { error } = await auth.auth.signInWithOtp({
-        email: email.trim(),
-        options: {
-          shouldCreateUser: signup,
-          emailRedirectTo: location.origin + location.pathname,
-        },
-      })
-      if (error) throw error
-      setNotice('Check your email and open the sign-in link in this browser.')
-    } catch (e) {
-      setNotice(message(e))
+      if (signup) {
+        const { data, error } = await auth.auth.signUp({
+          email: email.trim(),
+          password,
+        })
+        if (error) throw error
+        if (!data.session) {
+          setNotice('Account created. This Supabase project still requires email confirmation. Disable Confirm email under Authentication > Providers > Email to allow immediate sign-in for new registrations.')
+        } else {
+          setNotice('Your account has been created. Opening your workspace…')
+        }
+      } else {
+        const { error } = await auth.auth.signInWithPassword({
+          email: email.trim(),
+          password,
+        })
+        if (error) throw error
+      }
+    } catch (err) {
+      setNotice(message(err))
     } finally {
       setSending(false)
     }
   }
+
   async function google() {
     if (!auth || sending) return
     setSending(true)
@@ -70,10 +87,11 @@ function SignIn() {
       setSending(false)
     }
   }
+
   return (
     <section className="wc-form">
       <h1>{signup ? 'Create your account' : 'Sign in'}</h1>
-      <p>Get a secure link by email to open your AutoClip workspace.</p>
+      <p>{signup ? 'Create your AutoClip account using your email and a password.' : 'Sign in using your existing AutoClip email and password.'}</p>
       <form onSubmit={submit}>
         <label>
           Email address
@@ -85,17 +103,44 @@ function SignIn() {
             onChange={(e) => setEmail(e.target.value)}
           />
         </label>
-        <button className="wc-primary" disabled={sending}>
-          {sending ? 'Sending…' : 'Email me a link'}
+        <label>
+          Password
+          <input
+            type="password"
+            autoComplete={signup ? 'new-password' : 'current-password'}
+            minLength={6}
+            required
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+        </label>
+        {signup && (
+          <label>
+            Confirm password
+            <input
+              type="password"
+              autoComplete="new-password"
+              minLength={6}
+              required
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+            />
+          </label>
+        )}
+        <button className="wc-primary" type="submit" disabled={sending}>
+          {sending ? 'Working…' : signup ? 'Create account' : 'Sign in'}
         </button>
         <button
           type="button"
+          disabled={sending}
           onClick={() => {
             setSignup(!signup)
+            setPassword('')
+            setConfirmPassword('')
             setNotice('')
           }}
         >
-          {signup ? 'Use an existing account' : 'Create an account'}
+          {signup ? 'Already have an account? Sign in' : 'Create an account'}
         </button>
       </form>
       {import.meta.env.VITE_GOOGLE_SIGN_IN === 'true' && (
