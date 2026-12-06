@@ -108,6 +108,7 @@ export function CloudMusicVideoStudio(){
   const [dirty,setDirty]=useState(false)
   const [selected,setSelected]=useState('')
   const [time,setTime]=useState(0)
+  const [playing,setPlaying]=useState(false)
   const [resolution,setResolution]=useState('1080p')
   const [aspect,setAspect]=useState('16:9')
   const [codec,setCodec]=useState('h264')
@@ -554,7 +555,7 @@ export function CloudMusicVideoStudio(){
         <section className="mv-panel mv-preview">
           <div className="mv-section-head"><h2>Music video preview</h2>
             <span>{doc?fmt(time)+' / '+fmt(doc.duration):'Awaiting footage'}</span></div>
-          <div className="mv-preview-frame" style={{aspectRatio:aspect.replace(':',' / ')}}>
+          <div className="mv-preview-frame" data-aspect={aspect}>
             {doc&&activeShot&&signed[activeShot.source_id]?
               <video ref={video} key={activeShot.source_id}
                 className="mv-video" src={signed[activeShot.source_id]}
@@ -566,10 +567,31 @@ export function CloudMusicVideoStudio(){
               <div className="mv-preview-caption">
                 {doc.captions.find(c=>c.start<=time&&time<c.end)?.text}</div>}
           </div>
+          <div className="mv-transport" aria-label="Music video playback controls">
+            <button type="button" className="mv-transport-button" aria-label={playing?'Pause preview':'Play preview'}
+              disabled={!doc||!signed[songId]} onClick={()=>{
+                const audio=song.current
+                if(!audio)return
+                if(audio.paused)void audio.play().catch(()=>setPlaying(false))
+                else audio.pause()
+              }}>{playing?'❚❚ Pause':'▶ Play'}</button>
+            <button type="button" className="mv-transport-button" aria-label="Stop preview"
+              disabled={!doc||!signed[songId]} onClick={()=>{
+                if(song.current){song.current.pause();song.current.currentTime=0}
+                if(video.current){video.current.pause();video.current.currentTime=0}
+                setTime(0);setPlaying(false)
+              }}>■ Stop</button>
+            <span className="mv-transport-time" aria-live="off">
+              {fmt(time)} / {doc?fmt(doc.duration):'0:00'}
+            </span>
+            <span className="mv-transport-hint">{doc?'Preview follows your song timeline':'Upload footage and a song to enable playback'}</span>
+          </div>
           {signed[songId]&&<audio ref={song} controls preload="metadata"
             src={signed[songId]} className="mv-audio"
+            onPlay={()=>{setPlaying(true);void video.current?.play().catch(()=>undefined)}}
             onTimeUpdate={e=>setTime(e.currentTarget.currentTime)}
-            onPause={()=>video.current?.pause()}/>}
+            onEnded={()=>{setPlaying(false);video.current?.pause()}}
+            onPause={()=>{setPlaying(false);video.current?.pause()}}/>}
           {doc?.beat_analysis?.rms?.length?
             <div className="mv-waveform" role="img" aria-label="Measured music amplitude waveform">
               {doc.beat_analysis.rms.map((amp,i)=><div key={i}
