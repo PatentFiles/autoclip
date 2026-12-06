@@ -48,7 +48,7 @@ create table public.autoclip_podcast_episodes (
  id uuid primary key default gen_random_uuid(),
  user_id uuid not null references auth.users(id) on delete cascade,
  project_id uuid not null,
- title text not null check(length(trim(title)) between 1 and 250)),
+ title text not null check(length(trim(title)) between 1 and 250),
  settings jsonb not null default '{}'::jsonb,
  status text not null default 'draft' check(status in ('draft','queued','processing','completed','failed')),
  created_at timestamptz not null default now(),
@@ -86,17 +86,19 @@ create table public.autoclip_exports (
  foreign key(project_id,user_id) references public.autoclip_projects(id,user_id) on delete cascade,
  foreign key(clip_id,user_id) references public.autoclip_clips(id,user_id) on delete set null (clip_id)
 );
+create unique index autoclip_exports_owner_key on public.autoclip_exports(id,user_id);
 create index autoclip_exports_owner on public.autoclip_exports(user_id,project_id);
 
 create table public.autoclip_upload_queue (
  id uuid primary key default gen_random_uuid(),
  user_id uuid not null references auth.users(id) on delete cascade,
- export_id uuid references public.autoclip_exports(id) on delete cascade,
+ export_id uuid,
  platform text not null,
  status text not null default 'draft' check(status in ('draft','scheduled','publishing','published','failed')),
  scheduled_at timestamptz,
  caption text not null default '',
- created_at timestamptz not null default now()
+ created_at timestamptz not null default now(),
+ foreign key(export_id,user_id) references public.autoclip_exports(id,user_id) on delete cascade
 );
 create index autoclip_upload_queue_owner on public.autoclip_upload_queue(user_id,scheduled_at);
 
