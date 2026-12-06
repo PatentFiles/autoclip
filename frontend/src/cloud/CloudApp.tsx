@@ -4,6 +4,7 @@ import { Icon } from '../components/Icon'
 import { Upcoming } from '../components/Upcoming'
 import {
   auth,
+  authConfigured,
   call,
   configured,
   providers,
@@ -355,7 +356,7 @@ export default function CloudApp() {
   }, [session])
   useEffect(() => {
     setAccount(null)
-    if (session)
+    if (session && configured)
       refresh().catch((err) => {
         if (currentUser.current === session.user.id) setError(message(err))
       })
@@ -378,19 +379,17 @@ export default function CloudApp() {
           </button>
         )}
       </header>
-      {!configured ? (
+      {!authConfigured ? (
         <main className="wc-gate">
-          <h1>Connect your web workspace</h1>
+          <h1>Connect Supabase authentication</h1>
           <p>
-            Set the Supabase URL, publishable key and cloud API URL in this
-            deployment to enable account access.
+            Set the following public project values in the Bolt environment
+            and rebuild. Do not use the Supabase service-role or secret key.
           </p>
           <code>
             VITE_SUPABASE_URL
             <br />
             VITE_SUPABASE_PUBLISHABLE_KEY
-            <br />
-            VITE_CLOUD_API_URL
           </code>
         </main>
       ) : loading ? (
@@ -400,6 +399,16 @@ export default function CloudApp() {
       ) : !session ? (
         <main className="wc-gate">
           <SignIn />
+        </main>
+      ) : !configured ? (
+        <main className="wc-gate">
+          <h1>Sign-in connected</h1>
+          <p>
+            Your Supabase session is ready. Rendering, uploads, credits and
+            billing stay disabled until the separate cloud API is deployed
+            over HTTPS and its URL is configured in Bolt.
+          </p>
+          <code>VITE_CLOUD_API_URL</code>
         </main>
       ) : (
         <div className="wc-shell">
