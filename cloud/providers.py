@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 
 from . import gateway
 from .core import CAPS
+from .receipts import InvalidMediaReceipt, validated_studio_receipt
 
 HIGGS = "https://api.higgsfield.ai"
 RUNPOD = "https://api.runpod.ai/v2"
@@ -447,5 +448,17 @@ def poll(client, job, key):
                 if not math.isfinite(sec) or sec <= 0:
                     raise ValueError("Invalid worker source duration")
                 verified["source_seconds"] = sec
+            if kind == "runpod-podcast" and job["payload"].get("studio"):
+                # A paid studio result must include measurable, owner-validated
+                # edit decisions. Never charge for a bare output path that
+                # cannot initialize the promised editor or downstream clips.
+                try:
+                    verified.update(validated_studio_receipt(
+                        result, job["payload"]["studio"], int(job["payload"]["seconds"])
+                    ))
+                except InvalidMediaReceipt as exc:
+                    raise Rejected(
+                        "The completed podcast failed media receipt validation."
+                    ) from exc
             return verified
     return None

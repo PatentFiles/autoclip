@@ -27,22 +27,22 @@ def main():
             published = publishing.run_once()
             if published:
                 log.info("Processed a scheduled YouTube queue item.")
-        except Exception:
-            log.exception("Publishing cycle failed; no automatic duplicate upload is started.")
+        except Exception as exc:
+            log.warning("Publishing cycle failed (%s); no automatic duplicate upload started.", type(exc).__name__)
         try:
             if os.getenv("YOUTUBE_DATA_API_KEY"):
                 result = monitoring.poll_once(limit=20)
                 if result["checked"] or result["errors"]:
                     log.info("Monitoring checked %s channels and found %s new videos (%s errors)",
                              result["checked"], result["new_videos"], result["errors"])
-        except Exception:
-            log.exception("Channel monitoring cycle failed.")
+        except Exception as exc:
+            log.warning("Channel monitoring cycle failed (%s).", type(exc).__name__)
         try:
             count = thumbnails.poll_pending(limit=4)
             if count:
                 log.info('Attached %s completed AI thumbnails to projects',count)
-        except Exception:
-            log.exception('Thumbnail completion reconciliation failed')
+        except Exception as exc:
+            log.warning('Thumbnail reconciliation failed (%s).', type(exc).__name__)
         if args.once:
             return
         time.sleep(max(30, min(3600, args.interval)))

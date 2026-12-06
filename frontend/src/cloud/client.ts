@@ -123,7 +123,8 @@ export function stripeRedirect(url: string) {
   const dest = new URL(url)
   if (
     dest.protocol !== 'https:' ||
-    !['checkout.stripe.com', 'billing.stripe.com'].includes(dest.hostname)
+    !['checkout.stripe.com', 'billing.stripe.com'].includes(dest.hostname) ||
+    !!dest.port || !!dest.username || !!dest.password
   )
     throw Error('The billing service returned an unexpected destination.')
   window.location.assign(url)

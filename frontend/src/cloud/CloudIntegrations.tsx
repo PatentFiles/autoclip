@@ -66,7 +66,8 @@ export function CloudIntegrationsPage({ initialTab = 'storage' }: { initialTab?:
     try {
       const response = await call<{ url: string }>(session, '/v1/integrations/' + provider + '/authorize', 'POST', {})
       const url = new URL(response.url)
-      if (url.protocol !== 'https:' || !['accounts.google.com', 'www.dropbox.com'].includes(url.hostname))
+      const expectedHost = provider === 'dropbox' ? 'www.dropbox.com' : 'accounts.google.com'
+      if (url.protocol !== 'https:' || url.hostname !== expectedHost || url.port || url.username || url.password)
         throw Error('Unexpected authorization destination.')
       window.location.assign(response.url)
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); setBusy('') }

@@ -164,11 +164,11 @@ def poll_pending(limit=4):
             with store.connection() as db:
                 attachment(db,item['user_id'],item['project_id'],item['job_id'])
                 completed+=1
-        except Exception:
+        except Exception as exc:
             # This fails closed: the paid image is still in private storage,
             # and users can manually request a server-side attachment later.
             import logging
-            logging.getLogger('autoclip.thumbnails').exception('Failed to attach generated cover')
+            logging.getLogger('autoclip.thumbnails').warning('Failed to attach generated cover (%s)', type(exc).__name__)
     return completed
 
 

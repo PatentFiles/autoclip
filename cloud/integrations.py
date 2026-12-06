@@ -137,36 +137,49 @@ def public_label(provider, access):
         return ("Dropbox" if provider == "dropbox" else "Google account"), ""
 
 
+
 def finish_authorization(state: str, code: str | None, error: str | None):
     if not state or len(state) > 256:
         raise HTTPException(400, "Invalid authorization state.")
+
+    # Atomically consume the one-time OAuth state. Commit the deletion BEFORE
+    # a network call so failed provider exchanges cannot be replayed, and do
+    # not hold account/DB locks while Google or Dropbox is responding.
     with store.connection() as db:
         saved = db.execute(
-            "select * from autoclip_private.oauth_states "
-            "where state_hash=%s and expires_at>now() for update", (secure_hash(state),)
+            "delete from autoclip_private.oauth_states "
+            "where state_hash=%s and expires_at>now() "
+            "returning user_id,provider,code_verifier",
+            (secure_hash(state),),
         ).fetchone()
-        if not saved:
-            raise HTTPException(400, "Authorization has expired. Try connecting again.")
-        db.execute("delete from autoclip_private.oauth_states where state_hash=%s",
-                   (saved["state_hash"],))
-        # Consume state even if the external authorization failed.
-        if error or not code:
-            return web_origin() + "/#/integrations?connected=error"
-        provider, uid = saved["provider"], saved["user_id"]
-        response = exchange_code(provider, code, saved["code_verifier"])
-        access = response.get("access_token", "")
-        if not access:
-            raise HTTPException(502, "Provider did not return an access token.")
-        account_label, account_id = public_label(provider, access)
+    if not saved:
+        raise HTTPException(400, "Authorization has expired. Try connecting again.")
+    if error or not code:
+        return web_origin() + "/#/integrations?connected=error"
+
+    provider, uid = saved["provider"], saved["user_id"]
+    response = exchange_code(provider, code, saved["code_verifier"])
+    access = response.get("access_token", "")
+    if not access:
+        raise HTTPException(502, "Provider did not return an access token.")
+    account_label, account_id = public_label(provider, access)
+
+    # Encrypt and persist tokens in a short, separately committed transaction.
+    # Never return provider tokens to a browser-exposed account table.
+    with store.connection() as db:
         old = db.execute(
             "select ciphertext from autoclip_private.oauth_tokens "
             "where user_id=%s and provider=%s for update", (uid, provider)
         ).fetchone()
-        previous = json.loads(envelope(uid, "oauth:" + provider, blob=old["ciphertext"])) if old else {}
+        previous = (
+            json.loads(envelope(uid, "oauth:" + provider, blob=old["ciphertext"]))
+            if old else {}
+        )
         refresh = response.get("refresh_token") or previous.get("refresh_token")
         expires_at = datetime.now(UTC) + timedelta(seconds=int(response.get("expires_in") or 3600))
         payload = {
-            "access_token": access, "refresh_token": refresh,
+            "access_token": access,
+            "refresh_token": refresh,
             "expires_at": expires_at.isoformat(),
         }
         encrypted = envelope(uid, "oauth:" + provider, raw=json.dumps(payload))
@@ -178,8 +191,7 @@ def finish_authorization(state: str, code: str | None, error: str | None):
             " expires_at=excluded.expires_at,scopes=excluded.scopes,"
             " account_id=excluded.account_id,updated_at=now()",
             (uid, provider, encrypted, expires_at,
-             response.get("scope") or GOOGLE_SCOPES.get(provider, ""),
-             account_id),
+             response.get("scope") or GOOGLE_SCOPES.get(provider, ""), account_id),
         )
         db.execute(
             "insert into public.autoclip_connections"

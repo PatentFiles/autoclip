@@ -265,10 +265,10 @@ def run_once():
             try:
                 set_youtube_thumbnail(job['user_id'], job['thumbnail_path'], url)
                 thumbnail_status = 'applied'
-            except Exception:
+            except Exception as exc:
                 # Video already exists! Preserve its published status and URL,
                 # surface a manual thumbnail fix instead of retrying the video.
-                log.exception('Custom thumbnail not applied to published video %s', job_id)
+                log.warning('Custom thumbnail not applied to video %s (%s)', job_id, type(exc).__name__)
                 thumbnail_status = 'failed'
                 thumbnail_error = ('Video published successfully, but YouTube did not apply '
                                    'the custom thumbnail. Set it manually in YouTube Studio.')
@@ -283,7 +283,7 @@ def run_once():
     except Exception as exc:
         # A rejected preflight is safe to label failed; any network interruption
         # after an upload attempt is ambiguous and must not trigger retry.
-        log.exception("Upload requires manual verification for queue item %s", job_id)
+        log.warning("Upload requires manual verification for queue item %s (%s)", job_id, type(exc).__name__)
         with store.connection() as db:
             db.execute(
                 "update public.autoclip_upload_queue set status='review',"

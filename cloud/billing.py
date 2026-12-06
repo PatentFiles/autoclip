@@ -215,8 +215,21 @@ def invoice_intent(obj):
 
 
 def recognize(db, event):
-    obj = event["data"]["object"]
     typ = event["type"]
+    # Stripe sends many informational events; only the explicit signed
+    # payment types below may affect credits. Unknown events are logged
+    # once to the private event journal and otherwise safely ignored.
+    supported = {
+        "charge.refunded",
+        "charge.dispute.funds_withdrawn",
+        "charge.dispute.funds_reinstated",
+        "checkout.session.completed",
+        "checkout.session.async_payment_succeeded",
+        "invoice.paid",
+    }
+    if typ not in supported:
+        return
+    obj = event["data"]["object"]
     if typ in (
         "charge.refunded",
         "charge.dispute.funds_withdrawn",

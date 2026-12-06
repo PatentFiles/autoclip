@@ -122,10 +122,50 @@ jobs:
       - name: Install
         run: npm ci --no-audit --no-fund
 
+      - name: Audit npm dependencies, including production packages
+        run: npm audit --audit-level=moderate
+
       - name: Type check and build both application modes
         run: |
           npm run build
           npm run build:cloud
+
+  cloud-security:
+    name: Hosted API, database security and dependency audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # Scan full available git history, not just HEAD.
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install disposable local PostgreSQL binaries
+        # The database test fixture creates its own isolated temporary
+        # cluster. CI never touches customer Supabase data.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql
+          PG_BIN="$(find /usr/lib/postgresql -name initdb -type f | head -n 1)"
+          test -x "$PG_BIN"
+          echo "$(dirname "$PG_BIN")" >> "$GITHUB_PATH"
+
+      - name: Install cloud API and test dependencies
+        run: |
+          uv venv --python 3.11
+          uv pip install -e ".[dev]"
+          uv pip install -r cloud/requirements.txt
+
+      - name: Audit pinned cloud dependencies
+        run: uvx --from pip-audit pip-audit --strict -r cloud/requirements.txt
+
+      - name: Scan tracked sources and committed history for credentials
+        run: uv run --no-sync python scripts/security_scan.py --history
+
+      - name: Run cloud RLS, billing, provider and API security tests
+        run: uv run --no-sync pytest cloud/tests cloud/worker -q
 
   docker:
     name: Docker image

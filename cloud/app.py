@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 from datetime import UTC, datetime
 from pathlib import PurePath
 from uuid import UUID, uuid4
@@ -16,8 +17,12 @@ from pydantic import BaseModel, Field, SecretStr
 from . import billing, gateway, store, integrations, monitoring, referrals, publishing, pricing, studio, thumbnails
 from .core import CAPS, PRODUCTS, SECRET_ENV, Order, envelope, live_tier, quote, rate_configured
 from .production import build_router
+from .security import CloudSecurityMiddleware
 
 app = FastAPI(title="AutoClip Cloud", version="1.0")
+# Enforce byte limits and request budgets before authentication, parsing or
+# external vendor calls. The hosting edge must ALSO enforce shared limits.
+app.add_middleware(CloudSecurityMiddleware)
 if os.getenv("WEB_ORIGIN"):
     app.add_middleware(
         CORSMiddleware,
@@ -164,9 +169,34 @@ def portal(uid: UUID = Depends(user)):
 async def webhook(request: Request):
     raw = await request.body()
     billing.verify_signature(raw, request.headers.get("Stripe-Signature", ""))
-    event = json.loads(raw)
+    try:
+        event = json.loads(raw)
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise HTTPException(400, "Invalid signed webhook JSON.") from exc
+    if not isinstance(event, dict):
+        raise HTTPException(400, "Invalid signed webhook event.")
+    event_id = event.get("id")
+    event_type = event.get("type")
+    if (
+        not isinstance(event_id, str)
+        or not re.fullmatch(r"evt_[A-Za-z0-9]{8,128}", event_id)
+        or not isinstance(event_type, str)
+        or not 1 <= len(event_type) <= 180
+    ):
+        raise HTTPException(400, "Invalid signed webhook event.")
+
     with store.connection() as db:
-        billing.recognize(db, event)
+        # Journal and all billing mutations occur in ONE DB transaction.
+        # A replayed Stripe event returns success without duplicating grants.
+        # A failed payment operation rolls back the event journal too, so
+        # Stripe may safely retry after an actual processing failure.
+        first_seen = db.execute(
+            "insert into autoclip_private.webhook_events(event_id,event_type) "
+            "values(%s,%s) on conflict(event_id) do nothing returning event_id",
+            (event_id, event_type),
+        ).fetchone()
+        if first_seen:
+            billing.recognize(db, event)
     return {"received": True}
 
 

@@ -156,8 +156,8 @@ def poll_once(limit: int = 20):
             results["new_videos"] += result["discovered"]
             if not result["checked"]:
                 results["errors"] += 1
-        except Exception:
+        except Exception as exc:
             results["errors"] += 1
-            log.exception("Monitor scan failed for row %s", row["id"])
+            log.warning("Monitor scan failed for row %s (%s)", row["id"], type(exc).__name__)
         time.sleep(0.2)
     return results

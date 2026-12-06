@@ -625,7 +625,6 @@ def finalize_project(db, jid, success, result=None):
         return
     # Persist compact RMS envelopes for real waveform tracks, not decorative
     # random peaks. Input owners only; regular browser cannot update this field.
-    from psycopg.types.json import Jsonb
     for track_id, peaks in (result.get("waveforms") or {}).items():
         if (isinstance(peaks,list) and len(peaks)<=200
                 and all(isinstance(v,(int,float)) and not isinstance(v,bool)
