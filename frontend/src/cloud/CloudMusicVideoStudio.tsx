@@ -26,6 +26,13 @@ type Quote={
   render_format:string;codec:string;minutes:number
 }
 type Profile={id:string;name:string;active:boolean}
+type QueuedVideo={id:string;file:File;clip:number;origin:string}
+const VIDEO_FORMAT=/\.(mp4|mov|m4v|mkv|webm)$/i
+function inferClip(name:string,fallback:number){
+  const m=name.match(/(?:^|[\\/ _-])(?:clip|shot|scene)[ _-]*(\d+)(?=$|[\\/ _.-])/i)
+  return m?Math.max(1,Math.min(12,Number(m[1]))):fallback
+}
+
 
 const STYLES=[
   ['cinematic','Cinematic','Long takes and dramatic dissolves'],
@@ -113,6 +120,11 @@ export function CloudMusicVideoStudio(){
   const song=useRef<HTMLAudioElement|null>(null)
   const inputs=useRef<HTMLInputElement|null>(null)
   const media=useRef<HTMLInputElement|null>(null)
+  const zipInput=useRef<HTMLInputElement|null>(null)
+  const [uploadOpen,setUploadOpen]=useState(false)
+  const [queued,setQueued]=useState<QueuedVideo[]>([])
+  const [extracting,setExtracting]=useState(false)
+  const [intensityInfo,setIntensityInfo]=useState(false)
   const activeShot=doc?.shots.find(s=>s.start<=time&&time<s.end)||
     (doc?.shots.length&&time>=doc.duration?doc.shots[doc.shots.length-1]:undefined)
   const selectedShot=doc?.shots.find(s=>s.id===selected)||doc?.shots[0]
@@ -203,10 +215,49 @@ export function CloudMusicVideoStudio(){
     return id
   }
 
-  async function upload(selection:FileList|null,kind:'audio'|'video'){
+  async function queueFootage(selection:FileList|null,archive=false){
+    const files=selection?Array.from(selection):[]
+    if(!files.length)return
+    setExtracting(true);setError('')
+    try{
+      let incoming:{file:File;origin:string}[]=[]
+      if(archive){
+        if(files.length!==1||!files[0].name.toLowerCase().endsWith('.zip'))
+          throw Error('Select one ZIP archive.')
+        if(files[0].size>250*1024*1024)
+          throw Error('ZIP archives must be 250 MB or smaller. Upload larger videos directly.')
+        const JSZip=(await import('jszip')).default
+        const zip=await JSZip.loadAsync(files[0])
+        const entries=Object.values(zip.files).filter(e=>!e.dir&&!e.name.startsWith('__MACOSX/')&&
+          !e.name.split('/').at(-1)?.startsWith('.'))
+        if(entries.some(e=>!VIDEO_FORMAT.test(e.name)))
+          throw Error('The ZIP must contain only supported video files.')
+        if(entries.length+queued.length+footage.length>12)
+          throw Error('The editor currently supports a total of 12 videos.')
+        for(const entry of entries){
+          const blob=await entry.async('blob')
+          if(!blob.size||blob.size>1024**3)throw Error(entry.name+': maximum 1 GiB per video.')
+          const name=entry.name.split('/').pop()||'video.mp4'
+          incoming.push({file:new File([blob],name,{type:blob.type||'video/mp4'}),origin:entry.name})
+        }
+      }else incoming=files.map(file=>({file,origin:file.name}))
+      if(incoming.length+queued.length+footage.length>12)
+        throw Error('The editor currently supports a total of 12 videos.')
+      for(const x of incoming){
+        if(!VIDEO_FORMAT.test(x.file.name)||!x.file.size||x.file.size>1024**3)
+          throw Error(x.file.name+': unsupported format or video exceeds the 1 GiB limit.')
+      }
+      setQueued(previous=>[...previous,...incoming.map((item,i)=>({
+        ...item,id:crypto.randomUUID(),
+        clip:inferClip(item.origin,Math.min(12,previous.length+i+1))
+      }))])
+    }catch(e){setError(e instanceof Error?e.message:String(e))}
+    finally{setExtracting(false)}
+  }
+  async function upload(selection:FileList|File[]|null,kind:'audio'|'video'){
     // The native input is reset immediately after its change event. A FileList
     // is live, so snapshot File objects before the first awaited API call.
-    const files=selection?[...selection]:[]
+    const files=selection?Array.from(selection):[]
     if(!files.length||busy)return
     setBusy('upload');setError('');setNotice('');setQuote(null)
     try{
@@ -240,6 +291,7 @@ export function CloudMusicVideoStudio(){
         if(kind==='audio')setSongId(created.id)
       }
       await refresh(id)
+      if(kind==='video'){setQueued([]);setUploadOpen(false)}
       setNotice('Media registered and analyzed by the secure API. Your files stay private.')
     }catch(e){setError(e instanceof Error?e.message:String(e))}
     finally{setBusy('')}
@@ -435,12 +487,8 @@ export function CloudMusicVideoStudio(){
           <div className="mv-source-title"><strong>Footage library</strong>
             <small>Performance + B-roll · up to 12 videos</small></div>
           <button type="button" className="btn btn-ghost mv-file-select"
-            disabled={!!busy||footage.length>=12} onClick={()=>media.current?.click()}>
-            + Add videos</button>
-          <input ref={media} hidden type="file" multiple
-            accept="video/*,.mp4,.mov,.m4v,.mkv,.webm"
-            aria-label="Choose performance and B-roll files from your device"
-            onChange={e=>{void upload(e.target.files,'video');e.target.value=''}}/>
+            disabled={!!busy||footage.length>=12} onClick={()=>setUploadOpen(true)}>
+            + Add videos / mass upload</button>
           <div className="mv-source-list">{footage.map((f,i)=>
             <div className="mv-source" key={f.id}>
               <div className="mv-source-icon">{String(i+1).padStart(2,'0')}</div>
@@ -472,9 +520,21 @@ export function CloudMusicVideoStudio(){
               <select value={look} onChange={e=>setLook(e.target.value)}>
                 {LOOKS.map(x=><option key={x[0]} value={x[0]}>{x[1]}</option>)}
               </select></label>
-            <label className="mv-field">Editing intensity · {density.toFixed(1)}×
-              <input type="range" min=".6" max="1.6" step=".1" value={density}
-                onChange={e=>setDensity(Number(e.target.value))}/></label>
+            <div className="mv-field">
+              <div className="mv-intensity-title">
+                <label htmlFor="mv-intensity">Editing intensity · {density.toFixed(1)}×</label>
+                <button type="button" className="mv-info" aria-label="Explain editing intensity"
+                  aria-expanded={intensityInfo} aria-controls="mv-intensity-help"
+                  onClick={()=>setIntensityInfo(value=>!value)}>i</button>
+              </div>
+              {intensityInfo&&<p id="mv-intensity-help" className="mv-info-text">
+                Editing intensity determines how often the AI changes shots in sync with the beat.
+                0.6× means longer, calmer shots; 1.0× is balanced; 1.6× means quicker,
+                more energetic cuts. It doesn't speed up the music or require every take.
+              </p>}
+              <input id="mv-intensity" type="range" min=".6" max="1.6" step=".1"
+                value={density} onChange={e=>setDensity(Number(e.target.value))}/>
+            </div>
           </div>
           <label className="mv-check"><input type="checkbox" checked={captionsOn}
             onChange={e=>setCaptionsOn(e.target.checked)}/> Include timed lyric captions</label>
@@ -652,6 +712,63 @@ export function CloudMusicVideoStudio(){
         </div>
       </aside>
     </div>
+    {uploadOpen&&<div className="mv-modal-backdrop" onMouseDown={e=>{
+      if(e.target===e.currentTarget&&!busy&&!extracting)setUploadOpen(false)}}>
+      <section className="mv-modal" role="dialog" aria-modal="true" aria-labelledby="mv-upload-title">
+        <div className="mv-section-head"><h2 id="mv-upload-title">Add video footage</h2>
+          <button type="button" className="mv-modal-close" aria-label="Close upload window"
+            disabled={!!busy||extracting} onClick={()=>setUploadOpen(false)}>×</button></div>
+        <p className="mv-muted">Label shots Clip 1, Clip 2, Clip 3, etc. For multiple recordings
+          of the same shot, assign the same clip number to each take. The AI can pick the best
+          version, or use sections from different takes in the final edit. You can adjust
+          shot selections on the timeline afterwards.</p>
+        <div className="mv-modal-options">
+          <button type="button" className="btn btn-ghost" disabled={!!busy||extracting}
+            onClick={()=>media.current?.click()}>+ Mass upload videos</button>
+          <button type="button" className="btn btn-ghost" disabled={!!busy||extracting}
+            onClick={()=>zipInput.current?.click()}>+ Upload ZIP folder</button>
+        </div>
+        <input ref={media} hidden type="file" multiple accept="video/*,.mp4,.mov,.m4v,.mkv,.webm"
+          aria-label="Choose multiple video files"
+          onChange={e=>{void queueFootage(e.target.files);e.target.value=''}}/>
+        <input ref={zipInput} hidden type="file" accept=".zip,application/zip"
+          aria-label="Choose a ZIP folder of video files"
+          onChange={e=>{void queueFootage(e.target.files,true);e.target.value=''}}/>
+        <p className="mv-muted">Select several videos at once, or upload a ZIP with folders such as
+          Clip 1/Take A.mp4 and Clip 1/Take B.mp4. Folder names suggest clip groups automatically.
+          Review and edit each label before uploading. Limit: 12 videos total, 1 GiB each;
+          ZIP archive up to 250 MB.</p>
+        {error&&<p role="alert" className="mv-feedback mv-error">{error}</p>}
+        {extracting&&<p role="status" className="mv-muted">Reading video files…</p>}
+        {queued.length>0&&<div className="mv-staged-list" aria-label="Selected footage">
+          {queued.map(item=><div className="mv-staged-row" key={item.id}>
+            <div><strong>{item.file.name}</strong><small>{item.origin}</small></div>
+            <label>Clip group
+              <select value={item.clip} aria-label={'Clip group for '+item.file.name}
+                onChange={e=>setQueued(old=>old.map(x=>x.id===item.id?
+                  {...x,clip:Number(e.target.value)}:x))}>
+                {Array.from({length:12},(_,n)=><option key={n} value={n+1}>Clip {n+1}</option>)}
+              </select></label>
+            <button type="button" className="mv-modal-close" disabled={!!busy}
+              aria-label={'Remove '+item.file.name}
+              onClick={()=>setQueued(old=>old.filter(x=>x.id!==item.id))}>×</button>
+          </div>)}
+        </div>}
+        <div className="mv-modal-footer"><span className="mv-muted">
+          {footage.length+queued.length} / 12 videos · {new Set(queued.map(x=>x.clip)).size} clip groups
+        </span><button type="button" className="btn btn-primary"
+          disabled={!queued.length||!!busy||extracting} onClick={()=>{
+            const counts:Record<number,number>={}
+            const files=queued.map(item=>{
+              counts[item.clip]=(counts[item.clip]||0)+1
+              return new File([item.file],
+                'Clip '+item.clip+' - Take '+counts[item.clip]+' - '+item.file.name,
+                {type:item.file.type||'video/mp4'})
+            })
+            void upload(files,'video')
+          }}>{busy==='upload'?'Uploading…':'Upload '+queued.length+' video(s)'}</button></div>
+      </section>
+    </div>}
     {projectId&&<section className="mv-cover-section">
       <ProjectThumbnailPicker projectId={projectId} compact hasVideo={!!doc}/>
     </section>}
