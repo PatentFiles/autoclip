@@ -1,5 +1,5 @@
 import {useCallback,useEffect,useRef,useState} from 'react'
-import {Link,useSearchParams} from 'react-router-dom'
+import {Link,useNavigate,useParams,useSearchParams} from 'react-router-dom'
 import {auth,call,configured} from './client'
 import {cloudDatabase,useCloudSession} from './CloudData'
 import {ProjectThumbnailPicker} from './ProjectThumbnailPicker'
@@ -86,10 +86,12 @@ function filterCss(grade:Grade){
     grade.contrast+') saturate('+grade.saturation+')'
 }
 
-export function CloudMusicVideoStudio(){
+export function CloudMusicVideoStudio({editorOnly=false}:{editorOnly?:boolean}){
   const session=useCloudSession(),db=cloudDatabase()
   const [params,setParams]=useSearchParams()
-  const draft=params.get('draft')
+  const navigate=useNavigate()
+  const {projectId:routeProjectId}=useParams()
+  const draft=routeProjectId||params.get('draft')
   const [projectId,setProjectId]=useState(draft||'')
   const [title,setTitle]=useState('')
   const [profileId,setProfileId]=useState('')
@@ -115,6 +117,10 @@ export function CloudMusicVideoStudio(){
   const [quote,setQuote]=useState<Quote|null>(null)
   const [pendingId,setPendingId]=useState('')
   const [busy,setBusy]=useState('')
+  const [analysisProgress,setAnalysisProgress]=useState(-1)
+  const [analysisPhase,setAnalysisPhase]=useState('')
+  const [dragged,setDragged]=useState('')
+  const [timelineZoom,setTimelineZoom]=useState(16)
   const [notice,setNotice]=useState('')
   const [error,setError]=useState('')
   const video=useRef<HTMLVideoElement|null>(null)
@@ -308,12 +314,17 @@ export function CloudMusicVideoStudio(){
   async function plan(){
     if(!canPlan||!projectId)return
     setBusy('plan');setError('');setNotice('');setQuote(null)
+    setAnalysisProgress(0);setAnalysisPhase('Preparing source media and instructions')
     try{
-      if(doc&&!window.confirm('Regenerating will replace your existing manual edits. Continue?'))return
+      if(doc&&!window.confirm('Regenerating will replace your existing manual edits. Continue?')){
+        setAnalysisProgress(-1);return
+      }
+      setAnalysisProgress(10);setAnalysisPhase('Analyzing beats, source footage, and shot timing')
       const result=await call<{document:Doc;revision:number;captions_status:string;sync_review_count:number}>(
         session,'/v1/studio/projects/'+projectId+'/music/plan','POST',
         {song_id:songId,style,look,density,captions:captionsOn,lyrics_lrc:lyrics,
           roles,overwrite:!!doc})
+      setAnalysisProgress(100);setAnalysisPhase('Timeline assembled, color grading calculated, and edit saved')
       setDoc(result.document)
       setRevision(result.revision);setDirty(false)
       setSelected(result.document.shots[0]?.id||'')
@@ -321,7 +332,8 @@ export function CloudMusicVideoStudio(){
       setNotice('A '+fmt(result.document.duration)+' editable edit is ready. '+
         (result.sync_review_count?
           result.sync_review_count+' shots need performance-sync review.':'All synchronized sources analyzed.'))
-    }catch(e){setError(e instanceof Error?e.message:String(e))}
+      navigate('/music/editor/'+projectId,{replace:false})
+    }catch(e){setAnalysisProgress(-1);setError(e instanceof Error?e.message:String(e))}
     finally{setBusy('')}
   }
   function updateDoc(change:(document:Doc)=>Doc){
@@ -345,6 +357,19 @@ export function CloudMusicVideoStudio(){
       return {...current,shots:contiguous(rows)}
     })
   }
+  function moveShot(fromId:string,toId:string){
+    if(fromId===toId)return
+    updateDoc(current=>{
+      const shots=[...current.shots]
+      const from=shots.findIndex(x=>x.id===fromId)
+      const to=shots.findIndex(x=>x.id===toId)
+      if(from<0||to<0)return current
+      const [item]=shots.splice(from,1)
+      shots.splice(to,0,item)
+      return {...current,shots:contiguous(shots)}
+    })
+    setSelected(fromId)
+  }
   function resize(index:number,value:number){
     updateDoc(current=>{
       if(index>=current.shots.length-1)return current
@@ -361,7 +386,7 @@ export function CloudMusicVideoStudio(){
       if(shots.length>=160)return current
       const shot=shots[index]
       if(shot.end-shot.start<1.2)return current
-      const midpoint=+(shot.start+(shot.end-shot.start)/2).toFixed(3)
+      const midpoint=+(time>shot.start+.6&&time<shot.end-.6?time:shot.start+(shot.end-shot.start)/2).toFixed(3)
       const second:{[key:string]:unknown}={...shot,id:crypto.randomUUID(),
         start:midpoint,source_start:+(shot.source_start+midpoint-shot.start).toFixed(3),
         transition:'cut',transition_seconds:0}
@@ -441,27 +466,40 @@ export function CloudMusicVideoStudio(){
     if(!codecOptions.includes(codec))setCodec(codecOptions[0])
   },[resolution,codec,codecOptions.join(',')])
 
-  return <div className="mv-studio studio-page ac-feature-page">
+  return <div className={"mv-studio studio-page ac-feature-page "+(editorOnly?"mv-edit-screen":"mv-setup-screen")}>
     <header className="mv-top">
       <div><span className="mv-eyebrow">CREATIVE STUDIO / MUSIC VIDEO</span>
-        <h1>Make the whole music video.</h1>
-        <p>Upload the finished track and performance footage. AutoClip analyzes, edits and grades
-          individual shots, then leaves every decision available for you to refine.</p></div>
+        <h1>{editorOnly?(title||'Music video editor'):'Create your music video'}</h1>
+        <p>{editorOnly?'Review your AI-generated cut, drag clips to reorder, trim cuts, refine color, and export.':
+          'Add your finished song and footage. Choose an editing style, then let the AI build the first cut.'}</p></div>
       <div className="mv-top-actions">
-        <button className="btn btn-ghost" disabled={!!busy||!!projectId}
-          onClick={()=>{void draftOnly()}}>Save project draft</button>
+        {editorOnly?<Link className="btn btn-ghost" to={'/new?mode=music&draft='+projectId}>
+          ← Creative setup</Link>:<button className="btn btn-ghost" disabled={!!busy||!!projectId}
+          onClick={()=>{void draftOnly()}}>Save project draft</button>}
+        {!editorOnly&&doc&&projectId&&<Link className="btn btn-primary" to={'/music/editor/'+projectId}>
+          Open timeline editor</Link>}
         <Link className="btn btn-ghost" to="/projects">My projects</Link>
       </div>
     </header>
-    <nav className="mv-steps" aria-label="Music video production stages">
+    {!editorOnly&&<nav className="mv-steps" aria-label="Music video production stages">
       {['1 · Source footage','2 · Creative direction','3 · Refine the edit','4 · Final render'].map(step=>
         <span key={step}>{step}</span>)}
-    </nav>
+    </nav>}
     {(error||notice)&&<div className={'mv-feedback '+(error?'mv-error':'')}
       role={error?'alert':'status'}>{error||notice}</div>}
+    {editorOnly&&!doc&&<div className="mv-feedback" role="status">Loading the saved edit.
+      If this project does not have an AI-generated timeline yet, return to
+      <Link to={'/new?mode=music&draft='+projectId}> Creative setup</Link> and create one.</div>}
     <div className="mv-layout">
       <aside className="mv-panel mv-assets">
-        <div className="mv-section-head"><h2>Source media</h2><span>{sources.length}/13</span></div>
+        <div className="mv-section-head"><h2>{editorOnly?'Media browser':'Source media'}</h2><span>{sources.length}/13</span></div>
+        {editorOnly&&<p className="mv-muted">Select a take to assign it to the highlighted timeline shot.</p>}
+        {editorOnly&&<div className="mv-browser-grid">{footage.map((f,i)=>
+          <button type="button" key={f.id} className={'mv-browser-clip '+(selectedShot?.source_id===f.id?'is-active':'')}
+            title={f.name} disabled={!selectedShot} onClick={()=>selectedShot&&patchShot(selectedShot.id,{source_id:f.id})}>
+            <span className="mv-browser-image">{signed[f.id]&&<video src={signed[f.id]} preload="metadata" muted playsInline/>}</span>
+            <strong>{f.name}</strong><small>Take {i+1} · {fmt(f.duration_seconds)}</small>
+          </button>)}</div>}
         <label className="mv-field">Project name
           <input maxLength={250} value={title} onChange={e=>setTitle(e.target.value)}
             placeholder="My new music video" disabled={!!projectId}/></label>
@@ -511,11 +549,21 @@ export function CloudMusicVideoStudio(){
         <section className="mv-panel mv-director">
           <div className="mv-section-head"><h2>AI creative director</h2>
             <span>Beat + scene analysis</span></div>
-          <div className="mv-field"><label htmlFor="mv-style">Editing style</label>
-            <select id="mv-style" value={style} onChange={e=>setStyle(e.target.value)}>
-              {STYLES.map(s=><option key={s[0]} value={s[0]}>{s[1]}</option>)}
-            </select>
-            <small>{STYLES.find(s=>s[0]===style)?.[2]}</small></div>
+          <div className="mv-field"><label id="mv-style-label">Choose your editing style</label>
+            <div className="mv-style-cards" role="group" aria-labelledby="mv-style-label">
+              {STYLES.map((entry,i)=><button type="button" key={entry[0]}
+                className={'mv-style-card '+(style===entry[0]?'is-selected':'')}
+                aria-pressed={style===entry[0]} onClick={()=>setStyle(entry[0])}>
+                <span className={'mv-style-example mv-style-'+entry[0]}>
+                  <span className="mv-style-scene"><i/><i/><i/></span>
+                  <span className="mv-style-pacing">{Array.from({length:5},(_,k)=>
+                    <i key={k} style={{width:(13+((i+k*3)%4)*11)+'%'}}/>)}</span>
+                </span>
+                <strong>{entry[1]}</strong><small>{entry[2]}</small>
+              </button>)}
+            </div>
+            <small>Illustrative previews show each style's pacing and color direction, not sample video renders.</small>
+          </div>
           <div className="mv-director-grid">
             <label className="mv-field">Color direction
               <select value={look} onChange={e=>setLook(e.target.value)}>
@@ -551,6 +599,16 @@ export function CloudMusicVideoStudio(){
           {doc&&<span className="mv-muted">{doc.shots.length} shots ·
             {doc.beat_analysis.bpm?(' '+doc.beat_analysis.bpm+' BPM detected'):' Beat alignment uncertain'}
           </span>}</div>
+          {analysisProgress>=0&&<div className="mv-analysis" role="status" aria-live="polite">
+            <div className="mv-analysis-label"><strong>{analysisProgress===100?'Edit ready':'Creating your automatic edit'}</strong>
+              <output>{analysisProgress}%</output></div>
+            <progress max={100} value={analysisProgress}/>
+            <p>{analysisPhase}</p>
+            <ol><li>Analyze audio beats and camera footage</li><li>Arrange shots and remove unused material</li>
+              <li>Calculate transitions and adaptive color per shot</li><li>Save the editable timeline</li></ol>
+            {analysisProgress<100&&<small>Actual server processing is running. Progress advances to 100%
+              when the completed edit is returned; intermediate steps are not streamed by the API.</small>}
+          </div>}
         </section>
         <section className="mv-panel mv-preview">
           <div className="mv-section-head"><h2>Music video preview</h2>
@@ -606,20 +664,41 @@ export function CloudMusicVideoStudio(){
             and lyric burn-in are calculated by the actual render worker.</div>
         </section>
         {doc&&<section className="mv-panel mv-timeline">
-          <div className="mv-section-head"><h2>Editable shot timeline</h2>
-            <div className="mv-row"><span>Revision {revision}</span>
+          <div className="mv-section-head"><h2>Magnetic timeline</h2>
+            <div className="mv-row"><label className="mv-zoom">Zoom
+              <input aria-label="Timeline zoom" type="range" min="8" max="44" step="2"
+                value={timelineZoom} onChange={e=>setTimelineZoom(Number(e.target.value))}/>
+            </label><span>Revision {revision}</span>
               <button className="btn btn-ghost" disabled={!dirty||!!busy}
                 onClick={()=>{void save()}}>{busy==='save'?'Saving…':'Save edits'}</button></div></div>
-          <div className="mv-timeline-scroll"><div className="mv-time-grid">
-            {doc.shots.map((shot,i)=><button key={shot.id}
-              className={'mv-track-clip '+(selectedShot?.id===shot.id?'is-selected':'')}
-              style={{flexBasis:Math.max(42,100*(shot.end-shot.start)/doc.duration)+'%'}}
+          {editorOnly&&<p className="mv-muted">Magnetic primary storyline: drag shots to reorder.
+            Neighboring shots close gaps automatically. Select a shot to split or trim its cut point.</p>}
+          <div className="mv-timeline-scroll"><div className="mv-time-ruler"
+              style={{width:Math.max(760,doc.duration*timelineZoom)}}>
+              {Array.from({length:Math.floor(doc.duration/10)+1},(_,i)=>
+                <span key={i} style={{left:i*10*timelineZoom}}>{fmt(i*10)}</span>)}
+            </div><div className="mv-time-grid" style={{width:Math.max(760,doc.duration*timelineZoom)}}>
+            {doc.shots.map((shot,i)=><button key={shot.id} draggable
+              onDragStart={e=>{setDragged(shot.id);e.dataTransfer.effectAllowed='move';
+                e.dataTransfer.setData('text/plain',shot.id)}}
+              onDragOver={e=>{e.preventDefault();e.dataTransfer.dropEffect='move'}}
+              onDrop={e=>{e.preventDefault();const from=e.dataTransfer.getData('text/plain')||dragged;
+                if(from)moveShot(from,shot.id);setDragged('')}}
+              onDragEnd={()=>setDragged('')}
+              className={'mv-track-clip '+(dragged===shot.id?'is-dragged ':'')+
+                (selectedShot?.id===shot.id?'is-selected':'')}
+              style={{flexGrow:Math.max(.1,shot.end-shot.start),flexBasis:0,minWidth:32}}
               title={fmt(shot.start)+' to '+fmt(shot.end)}
               onClick={()=>{setSelected(shot.id);setTime(shot.start);
                 if(song.current)song.current.currentTime=shot.start}}>
-              <span>{i+1}</span><strong>{shot.transition==='cut'?'CUT':shot.transition.toUpperCase()}</strong>
+              <span>{i+1} · {footage.find(f=>f.id===shot.source_id)?.name||'Shot'}</span>
+              <strong>{shot.transition==='cut'?'CUT':shot.transition.toUpperCase()}</strong>
             </button>)}
           </div></div>
+          {editorOnly&&<div className="mv-audio-track"><span>♫ Master song</span>
+            <div className="mv-audio-track-wave">{Array.from({length:96},(_,i)=>
+              <i key={i} style={{height:(20+(doc.beat_analysis.rms[i%Math.max(1,doc.beat_analysis.rms.length)]||.2)*58)+'%'}}/>)}</div>
+          </div>}
           <div className="mv-shot-table">
             {doc.shots.map((s,i)=><div key={s.id} className={'mv-shot-row '+(selectedShot?.id===s.id?'active':'')}>
               <button className="mv-shot-index" onClick={()=>setSelected(s.id)}
@@ -659,6 +738,13 @@ export function CloudMusicVideoStudio(){
                 max={doc.shots[doc.shots.indexOf(selectedShot)+1].end-.4}
                 value={selectedShot.end}
                 onChange={e=>resize(doc.shots.indexOf(selectedShot),Number(e.target.value))}/></label>}
+          {editorOnly&&doc.shots.indexOf(selectedShot)<doc.shots.length-1&&
+            <label className="mv-slider">Magnetic trim — adjacent clips snap together
+              <input type="range" min={selectedShot.start+.4}
+                max={doc.shots[doc.shots.indexOf(selectedShot)+1].end-.4}
+                step=".05" value={selectedShot.end}
+                onChange={e=>resize(doc.shots.indexOf(selectedShot),Number(e.target.value))}/>
+            </label>}
           <div className="mv-section-head"><h3>Adaptive color grade</h3>
             <span>{selectedShot.grade.look}</span></div>
           {([

@@ -3,6 +3,7 @@ import { createHashRouter, Navigate, RouterProvider, Link } from 'react-router-d
 import type { Session } from '@supabase/supabase-js'
 import { App } from '../App'
 import { CloudNewProject } from '../pages/NewProject'
+import {CloudMusicVideoStudio} from './CloudMusicVideoStudio'
 import { CloudPricingPage } from './CloudPricingPage'
 import { CloudReferralsPage } from './CloudReferrals'
 import { CloudIntegrationsPage } from './CloudIntegrations'
@@ -149,6 +150,7 @@ const router=createHashRouter([{
   path:'/',element:<CloudLayout/>,children:[
     {index:true,element:<Navigate to="/new" replace/>},
     {path:'new',element:<CloudNewProject/>},
+    {path:'music/editor/:projectId',element:<CloudMusicVideoStudio editorOnly/>},
     {path:'projects',element:<CloudProjectsPage/>},
     {path:'projects/:projectId',element:<CloudProjectDetails/>},
     {path:'projects/:projectId/edit',element:<CloudTimelineEditor/>},
