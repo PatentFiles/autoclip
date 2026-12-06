@@ -236,6 +236,34 @@ jobs:
           --local-only --browsers chromium firefox webkit
           --require-sign-in-form
 
+      - name: Build private podcast interaction fixture (test-only origins)
+        env:
+          VITE_SUPABASE_URL: https://autoclipqa.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_phase7_qa_only
+          VITE_CLOUD_API_URL: https://cloud.test
+        run: npm run build:bolt
+
+      - name: Verify mobile drawer and real native file choosers
+        env:
+          AUTOCLIP_PHASE7_QA_OUT: .qa-evidence/phase7-mobile
+        run: |
+          python packaging/qa/phase7_mobile_podcast_qa.py --browser chromium --width 320
+          python packaging/qa/phase7_mobile_podcast_qa.py --browser chromium --width 1280
+          python packaging/qa/phase7_mobile_podcast_qa.py --browser firefox --width 390
+          python packaging/qa/phase7_mobile_podcast_qa.py --browser webkit --width 390
+
+      - name: Build offline processing mode with public auth only
+        env:
+          VITE_SUPABASE_URL: https://autoclipqa.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_phase7_qa_only
+          VITE_CLOUD_API_URL: ''
+        run: npm run build:bolt
+
+      - name: Verify microphone picker opens without backend, then reports real error
+        run: |
+          python packaging/qa/phase7_mobile_podcast_qa.py --browser chromium --width 320 --api-offline
+          python packaging/qa/phase7_mobile_podcast_qa.py --browser webkit --width 390 --api-offline
+
       - name: Upload browser and accessibility evidence
         if: always()
         uses: actions/upload-artifact@v4

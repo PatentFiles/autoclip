@@ -123,3 +123,74 @@
 .ac-rendered-clip small {font-size:12px;color:#b8afb0;}
 .ac-rendered-clip video {display:block;width:100%;height:auto;max-height:410px;aspect-ratio:9/16;object-fit:contain;border-radius:7px;background:#0a0a0d;}
 .ac-rendered-clip .wc-buttons {display:flex;gap:7px;flex-wrap:wrap;}
+
+
+/* Native input overlays the full tap target instead of relying on a hidden
+   input nested in a label. Safari/Android/desktop open their own file picker. */
+.ac-input-upload {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 44px;
+  max-width: 100%;
+  gap: 8px;
+  overflow: hidden;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.ac-input-upload .ac-native-file-picker {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  opacity: 0;
+  border: 0;
+  cursor: pointer;
+  font-size: 16px; /* Avoid iPhone zoom when choosing a file */
+}
+.ac-input-upload:focus-within {
+  outline: 2px solid var(--ac-accent);
+  outline-offset: 3px;
+}
+.ac-input-upload:has(input:disabled) {
+  cursor: wait;
+  opacity: .6;
+}
+.ac-input-upload .ac-native-file-picker:disabled {
+  cursor: wait;
+}
+.ac-upload-status {
+  width: 100%;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  padding: 11px 13px;
+  border-radius: 9px;
+  border: 1px solid #7b503d;
+  background: #291e1b;
+}
+@media (max-width: 600px) {
+  .ac-input-group > .ac-page-heading {
+    align-items: stretch;
+  }
+  .ac-input-group > .ac-page-heading .wc-buttons {
+    width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .ac-input-group > .ac-page-heading .wc-buttons > * {
+    flex: 1 1 170px;
+  }
+  .ac-input-upload { min-height: 48px; }
+}
+
+
+/* Phase 7 WCAG 2.1 AA: input labels inherit a pale form-label color in the
+   existing theme. On orange primary buttons that is unreadable. */
+.ac-podcast-creator .ac-input-upload.btn-primary,
+.ac-podcast-creator .ac-input-upload.btn-primary > span {
+  color: #281208;
+  font-weight: 700;
+}

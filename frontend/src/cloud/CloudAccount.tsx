@@ -120,7 +120,7 @@ export function HeaderCredits() {
   return <div className="ac-credit-dropdown" ref={container}>
     <button type="button" className="cloud-action ac-credit-nav"
       aria-expanded={open} aria-controls="ac-credit-balance-panel"
-      aria-label="Show current credit balance" onClick={() => {
+      aria-label={(balance ? fmt(balance.credits_available) + " credits" : "Credits") + " — show balance"} onClick={() => {
         setOpen(current => !current)
         if (!open) void refresh().catch(() => undefined)
       }}>

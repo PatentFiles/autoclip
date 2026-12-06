@@ -116,3 +116,310 @@
     flex-shrink: 0;
   }
 }
+
+
+/* Phase 7: compact phone header, accessible off-canvas drawer instead of a
+   permanent sidebar. Desktop/tablet navigation remains unchanged. */
+.ac-mobile-menu-button,
+.ac-mobile-drawer-header,
+.ac-mobile-account,
+.ac-mobile-backdrop {
+  display: none;
+}
+
+@media (max-width: 720px) {
+  :root {
+    --ac-rail: 0px;
+    --ac-header: 102px;
+  }
+  .ac-shell {
+    padding-left: 0 !important;
+    padding-top: 102px !important;
+    min-width: 0;
+  }
+  .ac-shell:has(.ac-topbar.has-search) {
+    padding-top: 144px !important;
+  }
+  .ac-shell .ac-topbar {
+    left: 0;
+    right: 0;
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr);
+    grid-template-rows: 44px 36px;
+    grid-template-areas:
+      "toggle breadcrumb"
+      "actions actions";
+    column-gap: 9px;
+    row-gap: 6px;
+    align-content: center;
+    height: 102px !important;
+    min-height: 102px;
+    padding: 6px 12px;
+    flex-wrap: nowrap;
+    overflow: visible;
+  }
+  .ac-shell .ac-topbar.has-search {
+    grid-template-rows: 40px 32px 34px;
+    grid-template-areas:
+      "toggle breadcrumb"
+      "actions actions"
+      "search search";
+    height: 144px !important;
+    min-height: 144px;
+    row-gap: 7px;
+  }
+  .ac-mobile-menu-button {
+    grid-area: toggle;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border-radius: 9px;
+    border: 1px solid #494044;
+    background: #242023;
+    color: #ffc49c;
+    touch-action: manipulation;
+  }
+  .ac-shell .ac-topbar .ac-breadcrumb {
+    grid-area: breadcrumb;
+    display: flex;
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 14px;
+    line-height: 1.2;
+    align-self: center;
+  }
+  .ac-shell .ac-topbar .ac-breadcrumb > a,
+  .ac-shell .ac-topbar .ac-breadcrumb > svg {
+    display: none;
+  }
+  .ac-shell .ac-topbar .ac-project-title {
+    max-width: 100%;
+    font-size: 14px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ac-shell .ac-topbar .ac-top-actions {
+    grid-area: actions;
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    justify-content: space-between;
+    margin: 0;
+    width: 100%;
+    min-width: 0;
+    gap: 0;
+  }
+  .ac-shell .ac-topbar .cloud-actions {
+    border: 0;
+    padding: 0;
+    width: 100%;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .ac-shell .ac-topbar .cloud-action {
+    display: inline-flex;
+    justify-content: center;
+    width: auto;
+    min-width: 36px;
+    min-height: 33px;
+    padding: 5px 8px;
+    background: #211d20;
+    border: 1px solid #393137;
+    border-radius: 7px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .ac-shell .ac-topbar .cloud-actions > .cloud-action:last-child {
+    display: none;
+  }
+  .ac-shell .ac-topbar .ac-top-actions .ac-icon-button {
+    display: inline-flex !important;
+  }
+  .ac-shell .ac-topbar .ac-top-actions .ac-profile-switch {
+    display: none;
+  }
+  .ac-shell .ac-topbar .ac-search {
+    grid-area: search;
+    width: 100%;
+    height: 34px;
+    min-width: 0;
+    margin: 0;
+    flex: 1 1 auto;
+  }
+  .ac-shell .ac-main {
+    padding: 15px 13px 48px !important;
+    min-width: 0;
+  }
+  .ac-mobile-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    width: 100%;
+    height: 100%;
+    border: none;
+    background: rgb(0 0 0 / 70%);
+    cursor: pointer;
+  }
+  .ac-shell .ac-sidebar {
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: min(310px, calc(100vw - 36px));
+    height: 100dvh;
+    z-index: 1001;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    background: #151416;
+    border-right: 1px solid #42383b;
+    transform: translateX(-105%);
+    visibility: hidden;
+    transition: transform 180ms ease, visibility 180ms ease;
+  }
+  .ac-shell .ac-sidebar.is-open {
+    transform: translateX(0);
+    visibility: visible;
+    box-shadow: 10px 0 40px #0009;
+  }
+  .ac-mobile-drawer-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 13px 15px 12px;
+    min-height: 66px;
+    border-bottom: 1px solid #353035;
+  }
+  .ac-mobile-drawer-header strong {
+    color: #f5ede8;
+    font-size: 17px;
+    font-weight: 750;
+  }
+  .ac-mobile-drawer-header strong span {
+    display: block;
+    color: #aea6a6;
+    font-size: 11px;
+    font-weight: 500;
+  }
+  .ac-mobile-close {
+    display: grid;
+    place-items: center;
+    width: 42px;
+    height: 42px;
+    padding: 0;
+    border: 1px solid #493c40;
+    background: #262126;
+    color: #fff;
+    border-radius: 9px;
+  }
+  .ac-shell .ac-sidebar .ac-logo {
+    display: none;
+  }
+  .ac-shell .ac-sidebar .ac-nav,
+  .ac-shell .ac-sidebar .ac-sidebar-bottom {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    width: 100%;
+    padding: 12px;
+  }
+  .ac-shell .ac-sidebar .ac-sidebar-bottom {
+    margin-top: auto;
+    border-top: 1px solid #353035;
+  }
+  .ac-shell .ac-sidebar .ac-nav-item,
+  .ac-shell .ac-sidebar .ac-nav-disabled .ac-nav-item {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 12px;
+    width: 100%;
+    height: auto;
+    min-height: 44px;
+    padding: 10px 12px;
+    border-radius: 9px;
+    text-align: left;
+    flex-shrink: 0;
+    touch-action: manipulation;
+  }
+  .ac-shell .ac-sidebar .ac-nav-item svg {
+    width: 19px;
+    height: 19px;
+  }
+  .ac-shell .ac-sidebar .ac-nav-item .ac-tooltip {
+    position: static;
+    display: inline;
+    padding: 0;
+    color: inherit;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    opacity: 1;
+    visibility: visible;
+    transform: none;
+    transition: none;
+    pointer-events: none;
+    font-size: 13px;
+    white-space: normal;
+  }
+  .ac-shell .ac-sidebar .ac-nav-disabled {
+    width: 100%;
+  }
+  .ac-shell .ac-sidebar .ac-rail-rule {
+    align-self: stretch;
+    width: 100%;
+    margin: 5px 0;
+    border-top: 1px solid #353035;
+  }
+  .ac-mobile-account {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 14px 18px calc(18px + env(safe-area-inset-bottom));
+    border-top: 1px solid #353035;
+  }
+  .ac-mobile-profile-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: #c8bec0;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .ac-mobile-account button {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-height: 44px;
+    padding: 8px 12px;
+    border: 1px solid #45393d;
+    border-radius: 8px;
+    background: #252023;
+    color: #f4eeee;
+    text-align: left;
+  }
+}
+
+@media (max-width: 360px) {
+  .ac-shell .ac-topbar { padding-inline: 9px; }
+  .ac-shell .ac-topbar .cloud-actions { gap: 4px; }
+  .ac-shell .ac-topbar .cloud-action {
+    min-width: 33px;
+    padding-inline: 6px;
+    font-size: 11px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ac-shell .ac-sidebar { transition: none; }
+}

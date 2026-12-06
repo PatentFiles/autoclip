@@ -26,13 +26,62 @@ export function App({cloudMode=false,cloudLabel='My workspace',onCloudSignOut}: 
   const [search, setSearch] = useState('')
   const [projectTitle, setProjectTitle] = useState('Project')
   const [guide, setGuide] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [mobile, setMobile] = useState(() => window.matchMedia('(max-width: 720px)').matches)
+  const menuButton = useRef<HTMLButtonElement>(null)
+  const drawer = useRef<HTMLElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const isReview = pathname.endsWith('/clips')
   const searchable = isReview || pathname === '/projects' || pathname === '/library'
   const title = pageNames[pathname] || (isReview ? projectTitle : 'Project progress')
   const searchLabel = isReview ? 'Find clips by title or hook' : pathname === '/library' ? 'Find clips or projects' : 'Find a project'
 
-  useEffect(() => { setSearch('') }, [pathname])
+  useEffect(() => { setSearch(''); setMenuOpen(false) }, [pathname])
+  useEffect(() => {
+    // A visually hidden navigation rail must also be removed from tab order.
+    drawer.current?.toggleAttribute('inert', mobile && !menuOpen)
+  }, [mobile, menuOpen])
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 720px)')
+    const changed = () => { setMobile(media.matches); if (!media.matches) setMenuOpen(false) }
+    changed()
+    media.addEventListener('change', changed)
+    return () => media.removeEventListener('change', changed)
+  }, [])
+  useEffect(() => {
+    if (!mobile || !menuOpen) return
+    const original = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    const previousFocus = document.activeElement as HTMLElement | null
+    const first = drawer.current?.querySelector<HTMLElement>('button:not([disabled]), a[href]')
+    first?.focus()
+    const keyboard = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        setMenuOpen(false)
+        menuButton.current?.focus()
+        return
+      }
+      if (event.key !== 'Tab' || !drawer.current) return
+      const items = [...drawer.current.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), input:not([disabled])'
+      )].filter(el => el.getClientRects().length > 0)
+      if (!items.length) return
+      if (event.shiftKey && document.activeElement === items[0]) {
+        event.preventDefault()
+        items[items.length - 1].focus()
+      } else if (!event.shiftKey && document.activeElement === items[items.length - 1]) {
+        event.preventDefault()
+        items[0].focus()
+      }
+    }
+    document.addEventListener('keydown', keyboard)
+    return () => {
+      document.body.style.overflow = original
+      document.removeEventListener('keydown', keyboard)
+      if (previousFocus?.isConnected) previousFocus.focus()
+    }
+  }, [menuOpen, mobile])
   useEffect(() => {
     const focus = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && searchRef.current) {
@@ -58,9 +107,20 @@ export function App({cloudMode=false,cloudLabel='My workspace',onCloudSignOut}: 
   )
   return <WorkspaceContext.Provider value={{ search, setSearch, setProjectTitle, openPanel, previewOnly: cloudMode }}>
     <div className="ac-shell">
-      <aside className="ac-sidebar" aria-label="Workspace navigation">
-        <Link to="/new" className="ac-logo" aria-label="AutoClip home" title="AutoClip home"><Icon name="clapper" /></Link>
-        <nav className="ac-nav" aria-label="Main navigation">
+      {mobile && menuOpen && <button type="button" className="ac-mobile-backdrop"
+        aria-label="Close navigation menu" onClick={() => setMenuOpen(false)} />}
+      <aside id="ac-workspace-drawer" ref={drawer}
+        className={'ac-sidebar'+(menuOpen ? ' is-open' : '')}
+        aria-label="Workspace navigation" aria-hidden={mobile && !menuOpen}>
+        <div className="ac-mobile-drawer-header">
+          <strong>AutoClip <span>Workspace</span></strong>
+          <button type="button" className="ac-mobile-close" aria-label="Close menu"
+            onClick={() => { setMenuOpen(false);menuButton.current?.focus() }}>
+            <Icon name="close" size={21}/></button>
+        </div>
+        <Link to="/new" className="ac-logo" aria-label="AutoClip home" title="AutoClip home"
+          onClick={() => setMenuOpen(false)}><Icon name="clapper" /></Link>
+        <nav className="ac-nav" aria-label="Main navigation" onClick={() => setMenuOpen(false)}>
           {link('/new', 'createFilm', 'New project')}
           {link('/projects', 'folder', 'My projects')}
           {link('/library', 'libraryFilm', 'Clip library')}
@@ -74,15 +134,27 @@ export function App({cloudMode=false,cloudLabel='My workspace',onCloudSignOut}: 
           {link('/monitoring', 'broadcast', 'Channel monitoring')}
           <Upcoming rail icon="chart" label="Analytics" />
         </nav>
-        <nav className="ac-sidebar-bottom" aria-label="Workspace tools">
+        <nav className="ac-sidebar-bottom" aria-label="Workspace tools" onClick={() => setMenuOpen(false)}>
           {cloudMode ? link('/referrals','gift','Refer a friend') : <Upcoming rail icon="gift" label="Refer a friend" />}
           {link('/settings', 'gear', 'Settings')}
           <button type="button" className="ac-nav-item" title="Workspace guide" aria-label="Workspace guide" onClick={() => setGuide(true)}>
             <Icon name="help" /><span className="ac-tooltip">Workspace guide</span>
           </button>
         </nav>
+        <div className="ac-mobile-account">
+          <span className="ac-mobile-profile-name" title={cloudLabel}>
+            {cloudMode ? cloudLabel : 'Desktop workspace'}</span>
+          {cloudMode && <button type="button" onClick={() => {setMenuOpen(false);onCloudSignOut?.()}}>
+            <Icon name="signIn" size={17}/> Sign out</button>}
+        </div>
       </aside>
       <header className={'ac-topbar' + (searchable ? ' has-search' : '')}>
+        <button ref={menuButton} className="ac-mobile-menu-button" type="button"
+          aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+          aria-expanded={menuOpen} aria-controls="ac-workspace-drawer"
+          onClick={() => setMenuOpen(open => !open)}>
+          <Icon name={menuOpen ? 'close' : 'menu'} size={23}/>
+        </button>
         <div className="ac-breadcrumb"><Link to="/projects">Workspace</Link><Icon name="chevron" size={12} /><span className="ac-project-title" title={title}>{title}</span></div>
         {searchable && <label className="ac-search"><Icon name="search" size={16} /><input ref={searchRef} type="search" className="ac-search-input" placeholder={searchLabel} aria-label={searchLabel} value={search} onChange={e => setSearch(e.target.value)} /><kbd className="ac-shortcut">{/Mac/i.test(navigator.platform) ? '⌘' : 'Ctrl'} K</kbd></label>}
         <div className="ac-top-actions">

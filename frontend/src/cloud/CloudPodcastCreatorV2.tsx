@@ -174,28 +174,74 @@ export function CloudPodcastCreatorV2(){
     }catch(e){setError(String(e))}
     finally{setBusy('')}
   }
+  // The browser/phone file chooser is activated synchronously by the native
+  // <input type=file>. Never wait for a network call before opening it: iOS
+  // and Android revoke transient user activation after an async boundary.
+  // The secure API remains mandatory for uploading or registering media.
+  async function uploadRecording(slot:InputSlot,file:File,id:string){
+    if(!configured||!auth)
+      throw Error('The secure media upload API is not deployed. The file chooser works, but uploading requires VITE_CLOUD_API_URL and a live AutoClip API.')
+    if(slot.recording_id)throw Error('Delete this recording first to replace it.')
+    if(file.size<1||file.size>1024**3)
+      throw Error('Each camera or microphone file must be larger than zero and at most 1 GiB. Larger media needs the resumable importer.')
+    const ticket=await call<{bucket:string;path:string;token:string}>(
+      session,'/v1/uploads','POST',{name:file.name})
+    const sent=await auth.storage.from(ticket.bucket).uploadToSignedUrl(
+      ticket.path,ticket.token,file,{contentType:file.type||'application/octet-stream'})
+    if(sent.error)throw sent.error
+    const registered=await call<TrackInfo>(
+      session,'/v1/studio/projects/'+id+'/recordings','POST',
+      {slot_id:slot.id,path:ticket.path,name:file.name})
+    await refresh(id)
+    if(!primarySlot&&(!camerasReady.length||slot.kind==='camera'))setPrimarySlot(slot.id)
+    setNotice(slot.label+' uploaded: '+registered.name+
+      '. Match its camera/microphone before creating the episode.')
+  }
+
   async function upload(slot:InputSlot,e:ChangeEvent<HTMLInputElement>){
     const file=e.target.files?.[0]
-    e.target.value=''
+    e.target.value='' // Selecting the same file again must still fire change.
     if(!file||busy||!projectId)return
     setBusy(slot.id);setError('');setNotice('')
+    try{await uploadRecording(slot,file,projectId)}
+    catch(err){setError(err instanceof Error?err.message:String(err))}
+    finally{setBusy('')}
+  }
+
+  async function uploadNew(kind:InputSlot['kind'],e:ChangeEvent<HTMLInputElement>){
+    const file=e.target.files?.[0]
+    e.target.value=''
+    if(!file||busy)return
+    setBusy('new-'+kind);setError('');setNotice('')
     try{
-      if(!configured||!auth)throw Error('The private media API is not yet connected.')
-      if(slot.recording_id)throw Error('Delete this recording first to replace it.')
-      if(file.size<1||file.size>1024**3)throw Error('Each camera or mic file must be 1 GiB or smaller. Large multi-part uploads need the extended importer.')
-      const ticket=await call<{bucket:string;path:string;token:string}>(
-        session,'/v1/uploads','POST',{name:file.name})
-      const storage=auth.storage.from(ticket.bucket)
-      const sent=await storage.uploadToSignedUrl(ticket.path,ticket.token,file,
-        {contentType:file.type||'application/octet-stream'})
-      if(sent.error)throw sent.error
-      const registered=await call<TrackInfo>(
-        session,'/v1/studio/projects/'+projectId+'/recordings','POST',
-        {slot_id:slot.id,path:ticket.path,name:file.name})
-      await refresh(projectId)
-      if(!primarySlot&&(!camerasReady.length||slot.kind==='camera'))setPrimarySlot(slot.id)
-      setNotice(slot.label+' uploaded: '+registered.name+'. Match this recording with the right camera or microphone before creating the episode.')
-    }catch(e){setError(e instanceof Error?e.message:String(e))}
+      if(!title.trim())throw Error('Name the episode before uploading a recording.')
+      if(!configured||!auth)
+        throw Error('The file picker is working. To save and upload recordings, deploy the secure AutoClip API and set VITE_CLOUD_API_URL in the site build.')
+      // New episodes receive Camera 1 and Microphone 1 default slots.
+      // Reuse the matching first slot when a user chooses a file directly,
+      // rather than creating duplicate empty microphone inputs.
+      const newDraft=!projectId
+      const id=projectId||await makeDraft()
+      let slot:InputSlot
+      if(newDraft){
+        const {data,error:failure}=await db.from('autoclip_podcast_inputs')
+          .select('*').eq('user_id',session.user.id).eq('project_id',id)
+          .eq('kind',kind).is('recording_id',null)
+          .order('position',{ascending:true}).limit(1).single()
+        if(failure||!data)throw Error(failure?.message||'The new recording slot could not be found.')
+        slot=data as InputSlot
+      }else{
+        if(slots.length>=64)throw Error('This worker supports up to 64 recording inputs.')
+        const number=slots.filter(s=>s.kind===kind).length+1
+        const {data,error:failure}=await db.from('autoclip_podcast_inputs')
+          .insert({user_id:session.user.id,project_id:id,kind,
+            label:(kind==='camera'?'Camera ':'Microphone ')+number,
+            position:slots.length,mix_role:'off'}).select('*').single()
+        if(failure||!data)throw Error(failure?.message||'Unable to add recording slot.')
+        slot=data as InputSlot
+      }
+      await uploadRecording(slot,file,id)
+    }catch(err){setError(err instanceof Error?err.message:String(err))}
     finally{setBusy('')}
   }
   async function deleteSlot(slot:InputSlot){
@@ -300,10 +346,13 @@ export function CloudPodcastCreatorV2(){
             {hasAudio?' · contains audio':' · no audio track'}</small></>:
           <p>{isCamera?'No camera footage uploaded':'No microphone recording uploaded'}</p>}
         <div className="wc-buttons">
-          {!media&&<label className="btn btn-primary ac-input-upload" tabIndex={0}>
+          {!media&&<label className="btn btn-primary ac-input-upload">
             <span>+ Upload {isCamera?'camera footage':'mic recording'}</span>
-            <input type="file" accept={isCamera?'video/*,.mkv,.m4v,.mov':'audio/*,.wav,.flac,.aiff,.m4a'}
-              hidden disabled={!!busy||!configured} onChange={e=>{void upload(slot,e)}}/>
+            <input type="file" className="ac-native-file-picker"
+              aria-label={'Choose '+slot.label+' recording from your device'}
+              data-testid={'upload-'+slot.id}
+              accept={isCamera?'video/*,.mp4,.mkv,.m4v,.mov,.webm':'audio/*,.mp3,.wav,.aac,.flac,.aiff,.m4a'}
+              disabled={!!busy} onChange={e=>{void upload(slot,e)}}/>
           </label>}
           {media&&<button className="btn btn-ghost" type="button" disabled={!!busy}
             onClick={()=>{void previewTrack(media)}}>Preview recording</button>}
@@ -368,8 +417,18 @@ export function CloudPodcastCreatorV2(){
       <section className="ac-panel ac-form ac-input-group">
         <div className="ac-page-heading"><div><h2>2. Cameras ({cams.length})</h2>
           <p>Upload any number of available camera angles within your plan's resource limits. Rename each camera for its speaker or room angle.</p></div>
-          <button className="btn btn-primary" type="button" disabled={!title.trim()||!!busy}
-            onClick={()=>{void addSlot('camera')}}>+ Add camera</button></div>
+          <div className="wc-buttons">
+            <label className="btn btn-primary ac-input-upload">
+              <span>+ Add camera</span>
+              <input className="ac-native-file-picker" type="file"
+                aria-label="Choose new camera footage from this device"
+                data-testid="add-camera-file"
+                accept="video/*,.mp4,.mkv,.m4v,.mov,.webm"
+                disabled={!!busy} onChange={e=>{void uploadNew('camera',e)}}/>
+            </label>
+            <button className="btn btn-ghost" type="button" disabled={!title.trim()||!!busy}
+              onClick={()=>{void addSlot('camera')}}>Add empty camera slot</button>
+          </div></div>
         <div className="ac-podcast-input-grid">
           {cams.length?cams.map(slotCard):<div className="ac-empty-state">No camera slots yet. For audio-only episodes, add microphone slots instead.</div>}
         </div>
@@ -377,13 +436,25 @@ export function CloudPodcastCreatorV2(){
       <section className="ac-panel ac-form ac-input-group">
         <div className="ac-page-heading"><div><h2>3. Microphones ({slots.length-cams.length})</h2>
           <p>Map each isolated microphone to a speaker camera, keep a shared room mic, or mix multiple audio-only voices.</p></div>
-          <button className="btn btn-primary" type="button" disabled={!title.trim()||!!busy}
-            onClick={()=>{void addSlot('microphone')}}>+ Add microphone</button></div>
+          <div className="wc-buttons">
+            <label className="btn btn-primary ac-input-upload">
+              <span>+ Add microphone</span>
+              <input className="ac-native-file-picker" type="file"
+                aria-label="Choose new microphone audio from this device"
+                data-testid="add-microphone-file"
+                accept="audio/*,.mp3,.wav,.aac,.flac,.aiff,.m4a"
+                disabled={!!busy} onChange={e=>{void uploadNew('microphone',e)}}/>
+            </label>
+            <button className="btn btn-ghost" type="button" disabled={!title.trim()||!!busy}
+              onClick={()=>{void addSlot('microphone')}}>Add empty microphone slot</button>
+          </div></div>
         <div className="ac-podcast-input-grid">
           {slots.filter(s=>s.kind==='microphone').length?
             slots.filter(s=>s.kind==='microphone').map(slotCard):
             <div className="ac-empty-state">No separate microphones added. A camera's built-in microphone can be used by itself.</div>}
         </div>
+        {error&&<p className="ac-upload-status" role="alert">{error}</p>}
+        {notice&&<p className="ac-upload-status" role="status">{notice}</p>}
       </section>
       {preview&&<section className="ac-panel ac-form"><div className="ac-page-heading">
         <h2>Recorded media preview</h2><button className="btn btn-ghost" onClick={()=>setPreview(null)}>Close</button>

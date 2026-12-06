@@ -335,6 +335,12 @@ def build_router(user_dependency, capable):
             if existing:
                 if existing["project_id"] != project_id:
                     raise HTTPException(409, "Recording is already linked to another project.")
+                if slot and existing["media_type"] != (
+                    "video" if slot["kind"] == "camera" else "audio"
+                ):
+                    raise HTTPException(
+                        422, "Camera slots need video and microphone slots need audio."
+                    )
                 if slot:
                     db.execute(
                         "update public.autoclip_podcast_inputs set recording_id=%s where id=%s",
