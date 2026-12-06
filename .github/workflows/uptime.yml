@@ -1,0 +1,31 @@
+name: AutoClip Uptime (supplemental)
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  api-frontend:
+    # Intentional pre-deployment skip: no cloud API is live/verified yet.
+    # Configure repo variable AUTOCLIP_API_ORIGIN after actual deployment.
+    if: ${{ vars.AUTOCLIP_API_ORIGIN != '' }}
+    name: Check public frontend and API readiness
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Verify real published origins, API liveness and DB readiness
+        env:
+          AUTOCLIP_API_ORIGIN: ${{ vars.AUTOCLIP_API_ORIGIN }}
+          AUTOCLIP_SITE_ORIGIN: ${{ vars.AUTOCLIP_SITE_ORIGIN || 'https://autoclip.bolt.host' }}
+        run: >
+          python packaging/qa/phase6_uptime.py
+          --frontend "$AUTOCLIP_SITE_ORIGIN"
+          --api "$AUTOCLIP_API_ORIGIN"

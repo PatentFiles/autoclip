@@ -3,6 +3,7 @@
 import json
 import os
 import re
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import PurePath
 from uuid import UUID, uuid4
@@ -27,10 +28,28 @@ from . import (
     thumbnails,
 )
 from .core import CAPS, PRODUCTS, SECRET_ENV, Order, envelope, live_tier, quote, rate_configured
+from .operations import (
+    RequestObservabilityMiddleware,
+    check_readiness,
+    configure_logging,
+    require_deployment_configuration,
+)
 from .production import build_router
 from .security import CloudSecurityMiddleware
 
-app = FastAPI(title="AutoClip Cloud", version="1.0")
+
+@asynccontextmanager
+async def production_lifecycle(_app: FastAPI):
+    # Uvicorn's actual ASGI lifespan (not an optional manual runbook).
+    # Never start a production HTTP listener with missing private secrets,
+    # incorrect HTTPS origins or disabled pricing-cost safeguards.
+    require_deployment_configuration()
+    if os.getenv("AUTOCLIP_ENV") in ("production", "staging"):
+        configure_logging("autoclip-api")
+    yield
+
+
+app = FastAPI(title="AutoClip Cloud", version="1.0", lifespan=production_lifecycle)
 # Enforce byte limits and request budgets before authentication, parsing or
 # external vendor calls. The hosting edge must ALSO enforce shared limits.
 app.add_middleware(CloudSecurityMiddleware)
@@ -41,6 +60,9 @@ if os.getenv("WEB_ORIGIN"):
         allow_methods=["GET", "POST", "PUT", "DELETE"],
         allow_headers=["Authorization", "Content-Type"],
     )
+# This outermost middleware owns correlation IDs; it NEVER logs path queries,
+# authorization headers, user IDs, OAuth callback tokens or media ticket URLs.
+app.add_middleware(RequestObservabilityMiddleware)
 bearer = HTTPBearer()
 
 
@@ -67,7 +89,15 @@ def available(name, funding):
 
 @app.get("/health")
 def health():
+    # Liveness: the API process is running. Do not perform network I/O here.
     return {"status": "ok", "service": "autoclip-cloud"}
+
+
+@app.get("/ready")
+def readiness():
+    # Readiness: the API has valid deployment configuration and can reach DB.
+    # Never ask the payment or GPU providers to perform a paid operation.
+    return check_readiness()
 
 
 @app.get("/v1/catalog")

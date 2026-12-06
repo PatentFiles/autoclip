@@ -10,18 +10,23 @@ import os
 import time
 
 from . import monitoring, publishing, thumbnails
+from .operations import configure_logging, require_deployment_configuration
 
 log = logging.getLogger("autoclip.automation")
 
 
 def main():
+    require_deployment_configuration()
+    if os.getenv("AUTOCLIP_ENV") in ("production", "staging"):
+        configure_logging("autoclip-automation")
     parser = argparse.ArgumentParser(description="AutoClip social publisher and channel monitor")
     parser.add_argument("--once", action="store_true", help="Process one scheduled cycle and exit")
     parser.add_argument("--interval", type=int, default=60, help="Loop interval in seconds")
     args = parser.parse_args()
-    logging.basicConfig(
-        level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
-    )
+    if os.getenv("AUTOCLIP_ENV") not in ("production", "staging"):
+        logging.basicConfig(
+            level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
+        )
     if not os.getenv("DATABASE_URL"):
         raise SystemExit("DATABASE_URL is not configured for the monitoring worker.")
     while True:

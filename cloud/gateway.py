@@ -1,6 +1,7 @@
 """The only component holding Supabase storage service credentials."""
 
 import os
+import time
 from urllib.parse import parse_qs, quote, urlsplit
 
 import httpx
@@ -12,22 +13,34 @@ def origin():
 
 
 def identity(token):
-    try:
-        res = httpx.get(
-            origin() + "/auth/v1/user",
-            headers={
-                "apikey": os.environ["SUPABASE_PUBLISHABLE_KEY"],
-                "Authorization": "Bearer " + token,
-            },
-            timeout=8,
-        )
-    except httpx.TransportError as exc:
-        raise HTTPException(503, "Account verification is temporarily unavailable.") from exc
-    if res.status_code in (401, 403):
-        raise HTTPException(401, "Sign in again.")
-    if not res.is_success:
-        raise HTTPException(503, "Account verification is temporarily unavailable.")
-    return res.json()["id"]
+    # GET /auth/v1/user has no external side effects. One short bounded retry
+    # is safe for transient network faults; NEVER reuse this for Stripe POSTs,
+    # media uploads or paid GPU submissions with uncertain receipts.
+    headers = {
+        "apikey": os.environ["SUPABASE_PUBLISHABLE_KEY"],
+        "Authorization": "Bearer " + token,
+    }
+    for attempt in range(2):
+        try:
+            res = httpx.get(origin() + "/auth/v1/user", headers=headers, timeout=8)
+        except httpx.TransportError as exc:
+            if attempt == 0:
+                time.sleep(0.15)
+                continue
+            raise HTTPException(503, "Account verification is temporarily unavailable.") from exc
+        if res.status_code in (401, 403):
+            raise HTTPException(401, "Sign in again.")
+        if res.status_code in (429, 502, 503, 504) and attempt == 0:
+            time.sleep(0.15)
+            continue
+        if not res.is_success:
+            raise HTTPException(503, "Account verification is temporarily unavailable.")
+        # Reject a malformed identity without ever relying on its user data.
+        try:
+            return res.json()["id"]
+        except (KeyError, ValueError, TypeError) as exc:
+            raise HTTPException(503, "Account verification is temporarily unavailable.") from exc
+    raise HTTPException(503, "Account verification is temporarily unavailable.")
 
 
 def headers():

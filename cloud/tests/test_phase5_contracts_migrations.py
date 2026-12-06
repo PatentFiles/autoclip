@@ -38,7 +38,7 @@ def test_all_hosted_api_routes_have_declared_auth_contracts():
     public = set()
     for method, path, endpoint in routes:
         if not path.startswith("/v1/"):
-            assert (method, path) == ("get", "/health")
+            assert (method, path) in (("get", "/health"), ("get", "/ready"))
             continue
         if endpoint.get("security"):
             assert endpoint["security"][0] == {"HTTPBearer": []}

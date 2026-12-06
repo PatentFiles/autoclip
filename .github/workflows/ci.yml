@@ -164,6 +164,21 @@ jobs:
       - name: Scan tracked sources and committed history for credentials
         run: uv run --no-sync python scripts/security_scan.py --history
 
+      - name: Validate deployment preflight with synthetic public/private test inputs
+        env:
+          AUTOCLIP_ENV: production
+          SUPABASE_URL: https://qa.supabase.co
+          SUPABASE_PUBLISHABLE_KEY: sb_publishable_testing_only
+          SUPABASE_SERVER_KEY: sb_secret_testing_only
+          DATABASE_URL: postgresql://app:synthetic@db.example/postgres?sslmode=require
+          WEB_ORIGIN: https://autoclip.bolt.host
+          CLOUD_API_PUBLIC_URL: https://api.autoclip.example
+          ENFORCE_UNIT_ECONOMICS: '1'
+          TARGET_GROSS_MARGIN: '0.60'
+        run: |
+          export CREDENTIAL_KEK="$(python -c 'import base64;print(base64.urlsafe_b64encode(b"X"*32).decode())')"
+          uv run --no-sync python -m cloud.operations --check
+
       - name: Run cloud RLS, billing, provider and API security tests
         run: uv run --no-sync pytest cloud/tests cloud/worker -q
 
@@ -315,3 +330,15 @@ jobs:
           echo "::error::Container never became healthy."
           docker logs autoclip
           exit 1
+
+      - name: Build production AutoClip API container
+        run: docker build -f cloud/Dockerfile -t autoclip-cloud:ci .
+
+      - name: Verify image healthcheck and fail-closed missing-secret behavior
+        run: |
+          docker image inspect autoclip-cloud:ci --format '{{json .Config.Healthcheck}}' | grep -q 'ready'
+          if docker run --rm autoclip-cloud:ci python -m cloud.operations --check; then
+            echo "::error::Production image started with missing private configuration"
+            exit 1
+          fi
+          echo "Production image correctly rejects missing deployment secrets."

@@ -9,6 +9,7 @@ import httpx
 
 from . import providers, store
 from .core import CAPS, SECRET_ENV, envelope
+from .operations import configure_logging, require_deployment_configuration
 
 log = logging.getLogger("autoclip.cloud.worker")
 
@@ -166,6 +167,9 @@ def tick(client):
 
 
 def main():
+    require_deployment_configuration()
+    if os.getenv("AUTOCLIP_ENV") in ("production", "staging"):
+        configure_logging("autoclip-dispatcher")
     args = argparse.ArgumentParser()
     args.add_argument("--once", action="store_true")
     opts = args.parse_args()
