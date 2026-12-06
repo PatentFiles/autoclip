@@ -12,6 +12,7 @@ import {
   type Account,
 } from './client'
 import { CloudCreate, CloudJobs } from './CloudJobs'
+import { CloudWorkspace } from './CloudWorkspace'
 import './navigation.css'
 import './cloud.css'
 
@@ -461,6 +462,7 @@ export default function CloudApp() {
         if (currentUser.current === session.user.id) setError(message(err))
       })
   }, [refresh, session])
+  if (session) return <CloudWorkspace session={session} />
   return (
     <div className="web-studio">
       <header>

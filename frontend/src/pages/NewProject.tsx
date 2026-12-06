@@ -7,6 +7,7 @@ import { PodcastStudio } from './PodcastStudio'
 import { RestyleStudio } from './RestyleStudio'
 import { SceneStudio } from './SceneStudio'
 import { MusicVideoStudio } from './MusicVideoStudio'
+import { CloudModePanel } from '../cloud/CloudProjectMode'
 
 const modes = [
   {
@@ -66,7 +67,8 @@ export function NewProject() {
     )
   return <ProjectModes key={profile.id} />
 }
-function ProjectModes() {
+export function CloudNewProject() { return <ProjectModes cloudMode /> }
+function ProjectModes({cloudMode=false}:{cloudMode?:boolean}) {
   const [params, setParams] = useSearchParams()
   const location = useLocation()
   const current = modes.find((m) => m.id === params.get('mode')) || modes[0]
@@ -166,7 +168,7 @@ function ProjectModes() {
           className="v6-panel"
         >
           {(visited.has(m.id) || m.id === current.id) &&
-            (m.id === 'clips' ? (
+            (cloudMode ? <CloudModePanel mode={m.id} /> : m.id === 'clips' ? (
               <Ingest embedded />
             ) : m.id === 'podcast' ? (
               <PodcastStudio />

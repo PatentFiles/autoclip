@@ -15,7 +15,7 @@ const pageNames: Record<string, string> = {
   '/library': 'Clip library', '/upload': 'Upload queue', '/settings': 'Settings',
 }
 
-export function App() {
+export function App({cloudMode=false,cloudLabel='My workspace',onCloudSignOut}: {cloudMode?:boolean;cloudLabel?:string;onCloudSignOut?:()=>void}) {
   const { pathname } = useLocation()
   const navigate = useNavigate()
   const [search, setSearch] = useState('')
@@ -51,7 +51,7 @@ export function App() {
       <Icon name={icon} /><span className="ac-tooltip">{label}</span>
     </NavLink>
   )
-  return <WorkspaceContext.Provider value={{ search, setSearch, setProjectTitle, openPanel, previewOnly: false }}>
+  return <WorkspaceContext.Provider value={{ search, setSearch, setProjectTitle, openPanel, previewOnly: cloudMode }}>
     <div className="ac-shell">
       <aside className="ac-sidebar" aria-label="Workspace navigation">
         <Link to="/new" className="ac-logo" aria-label="AutoClip home" title="AutoClip home"><Icon name="clapper" /></Link>
@@ -84,12 +84,12 @@ export function App() {
             <Upcoming icon="bell" label="Activity" />
             <Upcoming icon="bolt" label="Credits" text />
             <Upcoming icon="plans" label="Upgrade" text />
-            <Upcoming icon="signIn" label="Sign in" text />
+            {cloudMode ? <button type="button" className="cloud-action" onClick={onCloudSignOut}>Sign out</button> : <Upcoming icon="signIn" label="Sign in" text />}
           </div>
-          <ProfileSwitcher />
+          {cloudMode ? <span className="ac-profile-switch" aria-label="Active profile">{cloudLabel}</span> : <ProfileSwitcher />}
         </div>
       </header>
-      <main className="ac-main" id="main-content"><CampaignAlerts /><Outlet /></main>
+      <main className="ac-main" id="main-content">{!cloudMode && <CampaignAlerts />}<Outlet /></main>
       {guide && <Modal title="Workspace guide" onClose={() => setGuide(false)}>
         <ul className="ac-info-list">
           <li>Start a project from Google Drive, a YouTube link, or a file on your computer. Track its progress from My projects.</li>
