@@ -23,6 +23,11 @@ def main():
         raise SystemExit("DATABASE_URL is not configured for the monitoring worker.")
     while True:
         try:
+            # A crashed upload could already exist on YouTube. Mark stale
+            # claims for review instead of risking an automatic duplicate.
+            recovered = publishing.reconcile_stale()
+            if recovered:
+                log.warning("%s interrupted uploads require manual YouTube review.",recovered)
             # Publishing is intentionally serialized by default to control traffic.
             published = publishing.run_once()
             if published:

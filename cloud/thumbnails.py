@@ -234,11 +234,18 @@ def build_router(user_dependency,capable):
                        funding='company',prompt=body.prompt,seconds=1,aspect='16:9',
                        max_credits=body.max_credits)
             job=store.reserve(db,uid,task,True)
-            db.execute(
-                "insert into public.autoclip_thumbnail_jobs(job_id,project_id,user_id) "
-                "values(%s,%s,%s) on conflict(job_id) do nothing",
-                (job['id'],project_id,uid),
-            )
+            linked=db.execute(
+                "select project_id from public.autoclip_thumbnail_jobs "
+                "where job_id=%s and user_id=%s", (job['id'],uid),
+            ).fetchone()
+            if linked and linked['project_id']!=project_id:
+                raise HTTPException(409,'This request ID belongs to another project.')
+            if not linked:
+                db.execute(
+                    "insert into public.autoclip_thumbnail_jobs(job_id,project_id,user_id) "
+                    "values(%s,%s,%s) on conflict(job_id) do nothing",
+                    (job['id'],project_id,uid),
+                )
             return {'job_id':job['id'],'status':job['status']}
 
     @router.post('/projects/{project_id}/thumbnail/attach/{job_id}')

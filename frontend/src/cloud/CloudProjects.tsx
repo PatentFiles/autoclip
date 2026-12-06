@@ -77,7 +77,12 @@ export function CloudProjectDetails(){
   const [recordings,setRecordings]=useState<TrackInfo[]>([])
   const [exports,setExports]=useState<Export[]>([])
   const [jobs,setJobs]=useState<Job[]>([])
-  const [preview,setPreview]=useState(''),[quote,setQuote]=useState<{credits:number;base:number;multicam_surcharge:number}|null>(null)
+  const [preview,setPreview]=useState('')
+  const [clipUrls,setClipUrls]=useState<Record<string,string>>({})
+  const signedCache=useRef<{key:string;expires:number;urls:Record<string,string>}|null>(null)
+  const [quote,setQuote]=useState<{
+    credits:number;base:number;multicam_surcharge:number;max_clips?:number;source_seconds?:number
+  }|null>(null)
   const [error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false)
   const [loading,setLoading]=useState(true)
   const requestId=useRef('')
@@ -107,10 +112,35 @@ export function CloudProjectDetails(){
       if(found.error)throw found.error
       setJobs((found.data||[]) as Job[])
     }else setJobs([])
-    if(auth&&items.length&&items[0].storage_path){
+    if(auth&&items.length&&projectData.data?.kind==='clips'){
+      // One signed URL batch, cached across the 30-second status polls.
+      // Every genuine generated clip has its own saved export record.
+      const videos=items.filter(item=>Boolean(item.storage_path))
+      const key=videos.map(item=>item.id+':'+item.storage_path).join('|')
+      const cached=signedCache.current
+      if(cached&&cached.key===key&&cached.expires>Date.now()){
+        setClipUrls(cached.urls)
+      }else if(videos.length){
+        const signed=await auth.storage.from('autoclip-media')
+          .createSignedUrls(videos.map(item=>item.storage_path!),600)
+        if(!signed.error&&signed.data){
+          const urls:Record<string,string>={}
+          signed.data.forEach((item,index)=>{
+            if(item.signedUrl)urls[videos[index].id]=item.signedUrl
+          })
+          signedCache.current={key,expires:Date.now()+8*60*1000,urls}
+          setClipUrls(urls)
+        }else setClipUrls({})
+      }else setClipUrls({})
+      setPreview('')
+    }else if(auth&&items.length&&items[0].storage_path){
       const signed=await auth.storage.from('autoclip-media')
         .createSignedUrl(items[0].storage_path,600)
       if(!signed.error)setPreview(signed.data.signedUrl)
+      setClipUrls({})
+    }else{
+      setPreview('')
+      setClipUrls({})
     }
   },[db,projectId,session.user.id])
   useEffect(()=>{
@@ -131,11 +161,14 @@ export function CloudProjectDetails(){
     if(!projectId||busy)return
     setBusy(true);setError('');setQuote(null)
     try{
-      const highlight=project?.kind==='clips'
-      const answer=await call<{credits:number;base?:number;multicam_surcharge?:number}>(
-        session,'/v1/studio/projects/'+projectId+(highlight?'/highlights/quote':'/quote'))
+      const suffix=project?.kind==='clips'?'/highlights/quote':
+        project?.kind==='video'?'/scene/quote':'/quote'
+      const answer=await call<{
+        credits:number;base?:number;multicam_surcharge?:number;max_clips?:number;source_seconds?:number
+      }>(session,'/v1/studio/projects/'+projectId+suffix)
       setQuote({credits:answer.credits,base:answer.base??answer.credits,
-        multicam_surcharge:answer.multicam_surcharge??0})
+        multicam_surcharge:answer.multicam_surcharge??0,
+        max_clips:answer.max_clips,source_seconds:answer.source_seconds})
     }catch(e){setError(e instanceof Error?e.message:String(e))}
     finally{setBusy(false)}
   }
@@ -143,12 +176,17 @@ export function CloudProjectDetails(){
     if(!projectId||!quote||busy)return
     setBusy(true);setError('');setNotice('')
     try{
+      const suffix=project?.kind==='clips'?'/highlights/render':
+        project?.kind==='video'?'/scene/render':'/render'
       const res=await call<{job_id:string;status:string}>(
-        session,'/v1/studio/projects/'+projectId+(project?.kind==='clips'?'/highlights/render':'/render'),'POST',
+        session,'/v1/studio/projects/'+projectId+suffix,'POST',
         {request_id:requestId.current|| (requestId.current=crypto.randomUUID()),
           max_credits:quote.credits,use_pro_timeline:timeline})
-      setNotice('Episode render '+res.status+'. Job '+res.job_id+
+      setNotice('Media processing '+res.status+'. Job '+res.job_id+
         '. You can reopen this project to watch progress.')
+      // A confirmed successful submission gets a fresh ID for the NEXT job.
+      // On an ambiguous network error, retain the same ID for safe retry.
+      requestId.current=''
       setQuote(null);await load()
     }catch(e){setError(e instanceof Error?e.message:String(e))}
     finally{setBusy(false)}
@@ -183,21 +221,61 @@ export function CloudProjectDetails(){
         {done&&preview&&<a className="btn btn-ghost" href={preview} target="_blank" rel="noreferrer">Open long-form export</a>}
       </div>
     </section>
+    {project.kind==='clips'&&exports.length>0&&<section className="ac-panel ac-form">
+      <h2>Rendered highlights ({exports.length})</h2>
+      <p>These are separate, real video exports. Choose a clip to preview or download it, or
+        select its export in the Upload Queue to schedule YouTube publishing.</p>
+      <div className="ac-rendered-clip-grid">
+        {exports.map((item,index)=>{
+          const start=Number(item.metadata?.start_seconds)
+          const end=Number(item.metadata?.end_seconds)
+          const title=String(item.metadata?.title||'Highlight '+(index+1))
+          const src=clipUrls[item.id]
+          return <article key={item.id} className="ac-rendered-clip">
+            <strong>{title}</strong>
+            {Number.isFinite(start)&&Number.isFinite(end)&&end>start&&
+              <small>Source {format(start)} ? {format(end)} ? {Math.round(end-start)} seconds</small>}
+            {src?<video controls playsInline preload="metadata" src={src} aria-label={'Preview '+title}/>:
+              <p className="ac-muted">Preview unavailable. Reload to request a new private media link.</p>}
+            <div className="wc-buttons">
+              {src&&<a className="btn btn-ghost" href={src} download={title+'.mp4'}>Download clip</a>}
+              <Link className="btn btn-primary" to={"/upload?export_id="+item.id}>Publish this export</Link>
+            </div>
+          </article>
+        })}
+      </div>
+    </section>}
     {project.kind==='podcast'&&!hasEpisode&&<section className="ac-panel ac-form"><h2>Continue podcast setup</h2>
       <p>Finish uploading and assigning cameras and microphones before creating this episode.</p>
       <Link className="btn btn-primary" to={'/new?mode=podcast&draft='+project.id}>Resume camera / mic setup</Link></section>}
-    {(project.kind==='podcast'||project.kind==='clips')&&<section className="ac-panel ac-form">
-      <h2>{project.kind==='podcast'?'Generate the finished episode':project.settings.source_project?'Generate clips from this podcast':'Generate clips from source media'}</h2>
-      <p>{project.kind==='podcast'?'Keep the complete podcast for long-form publishing. Automatic edits remove dead air, synchronize the inputs and select sustained active-speaker cameras when mic channels are separated.':project.settings.source_project?'Process the completed podcast export directly—without downloading and uploading the same large file twice.':'Find short-form highlights in the uploaded source or linked YouTube video. Processing requires the hosted clipping worker.'}</p>
+    {(project.kind==='podcast'||project.kind==='clips'||project.kind==='video')&&<section className="ac-panel ac-form">
+      <h2>{project.kind==='podcast'?'Generate the finished episode':
+        project.kind==='video'?'Animate your source video with Wan':
+        project.settings.source_project?'Generate clips from this podcast':'Generate clips from source media'}</h2>
+      <p>{project.kind==='podcast'?
+        'Keep the full podcast for publishing. Automatically remove silence and switch between active speakers.':
+        project.kind==='video'?
+        'The configured RunPod Wan worker animates your real uploaded footage using its saved prompt, duration and aspect. Your private export becomes available after the genuine render completes.':
+        project.settings.source_project?
+        'Clip the completed podcast directly without uploading another copy of the large recording.':
+        'Find and render individual short-form highlights from this video or YouTube source.'}</p>
       <div className="wc-buttons">
         <button className="btn btn-primary" disabled={!configured||busy||(project.kind==='podcast'&&(!hasEpisode||!recordings.length))}
           onClick={()=>{void price()}}>{busy?'Checking…':'Get processing quote'}</button>
         {done&&pro&&<Link to={'/projects/'+project.id+'/edit'} className="btn btn-ghost">Refine edit in Pro timeline</Link>}
       </div>
       {quote&&<div className="ac-render-price"><div><strong>{quote.credits.toLocaleString()} credits</strong>
-        <small>Base {quote.base} + extra camera/microphone charge {quote.multicam_surcharge}</small></div>
+        {project.kind==='clips'?
+          <small>Up to {quote.max_clips||1} real highlight candidates.
+            Unused clip surcharges are released when a source yields fewer moments.
+            Each separate export appears above after processing.</small>:
+          project.kind==='video'?
+          <small>Scene animation uses the saved duration, appearance and aspect ratio.
+            Nothing is reserved until you confirm.</small>:
+          <small>Base {quote.base} + extra camera/microphone charge {quote.multicam_surcharge}</small>}</div>
         <button className="btn btn-primary" disabled={busy||(balance?.credits_available??0)<quote.credits}
-          onClick={()=>{void render(false)}}>{project.kind==='clips'?'Confirm & generate clips':'Confirm & render episode'}</button>
+          onClick={()=>{void render(false)}}>{project.kind==='clips'?'Confirm & generate clips':
+            project.kind==='video'?'Confirm & animate scene':'Confirm & render episode'}</button>
         {(balance?.credits_available??0)<quote.credits&&<Link to="/billing">Add credits</Link>}
       </div>}
       {project.kind==='podcast'&&!hasEpisode&&<p className="ac-muted">This is a saved draft. Return to New project to finish the episode information.</p>}
@@ -209,7 +287,7 @@ export function CloudProjectDetails(){
       ...emptyMix,...(settings.production||{}),
     }} onChange={v=>{void updateMix(v)}} compact/>
     {project.kind==='thumbnail'&&<p className="ac-muted">Thumbnail projects use the image editor; they do not need a video timeline.</p>}
-    {project.kind!=='podcast'&&<p className="ac-muted">Projects share profile intros, outros and music. Scene Animation and Music Video timelines are available for completed output on Pro or higher; rendering requires the corresponding configured AI worker.</p>}
+    {project.kind==='music'&&<p className="ac-muted">A full-length audio-synchronized music video renderer has not been connected to the hosted worker yet. Your music project remains a saved draft, and no credits are charged until a real render is available.</p>}
     {notice&&<p role="status">{notice}</p>}{error&&<p role="alert">{error}</p>}
   </div>
 }

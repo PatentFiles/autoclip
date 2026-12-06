@@ -106,6 +106,45 @@ def upload_result(target, result, output_path):
     return {"path": output_path}
 
 
+
+def measured_output_duration(file):
+    """Probe the actual encoded file; never invent a generation duration."""
+    raw = subprocess.check_output(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+         "-of", "csv=p=0", str(file)],
+        timeout=35,
+    )
+    value = float(raw)
+    if not math.isfinite(value) or not 0 < value <= 21:
+        raise ValueError("Generated media has an invalid duration.")
+    return round(value, 3)
+
+
+def clip_destinations(job, owner, job_id, primary):
+    """Validate the exact private signed PUT destinations reserved by the API.
+
+    A worker cannot choose its own media path or silently write a highlight
+    under a different user's account.
+    """
+    count = job.get("max_clips", 1)
+    if isinstance(count, bool) or not isinstance(count, int) or not 1 <= count <= 20:
+        raise ValueError("Choose one to twenty highlight outputs.")
+    extras = job.get("clip_outputs", [])
+    if not isinstance(extras, list) or len(extras) != count - 1:
+        raise ValueError("Missing signed destinations for the requested highlights.")
+    results = [primary]
+    for rank, item in enumerate(extras, start=2):
+        expected = f"{owner}/outputs/{job_id}-{rank}.mp4"
+        if not isinstance(item, dict) or item.get("path") != expected:
+            raise ValueError("Unexpected highlight output path.")
+        url = storage_url(item.get("upload_url", ""), "PUT")
+        expected_path = "/storage/v1/object/upload/sign/autoclip-media/" + expected
+        if urlsplit(url).path != expected_path:
+            raise ValueError("Highlight upload URL does not match its assigned path.")
+        results.append((expected, url))
+    return results
+
+
 def process(job, folder):
     from autoclip.pipeline import podcast
 
@@ -126,6 +165,10 @@ def process(job, folder):
     ):
         raise ValueError("Unexpected output destination.")
     result = folder / "finished.mp4"
+    destinations = (
+        clip_destinations(job, owner, uid, (output_path, target))
+        if operation == "clip" else []
+    )
     if operation == "podcast-session":
         from studio import render_session
         return render_session(job,folder,target,output_path,download,storage_url,upload_result)
@@ -141,7 +184,8 @@ def process(job, folder):
             from wan import generate_text
 
             generate_text(folder, result, job["prompt"], duration, job["aspect"])
-            return upload_result(target, result, output_path)
+            measured = measured_output_duration(result)
+            return {**upload_result(target, result, output_path), "duration": measured, "kind": "video"}
     if bool(job.get("source_url")) == bool(job.get("youtube_video_id")):
         raise ValueError("Select exactly one source.")
     if job.get("youtube_video_id"):
@@ -259,15 +303,50 @@ def process(job, folder):
             )
         else:
             episode.replace(result)
+    elif operation == "clip":
+        # The actual selection/export engine may find fewer eligible moments
+        # than requested. Each delivered highlight must be a real encoded file
+        # with a distinct owner-scoped signed upload destination.
+        highlighted = render_clip(source, result, job, ranges)
+        if not 1 <= len(highlighted) <= len(destinations):
+            raise ValueError("The clipping engine returned an invalid highlight count.")
+        exported = []
+        for index, clip in enumerate(highlighted):
+            item = Path(clip["file"])
+            if not item.is_file() or item.stat().st_size <= 0:
+                raise ValueError("A highlighted media file was not rendered.")
+            if job.get("production"):
+                from production import finish
+
+                branded = folder / f"branded-clip-{index + 1}"
+                branded.mkdir(exist_ok=True)
+                item = finish(item, branded, job["production"], download)
+            path, url = destinations[index]
+            upload_result(url, item, path)
+            exported.append({
+                "path": path,
+                "title": str(clip["title"])[:240],
+                "start_seconds": float(clip["start_seconds"]),
+                "end_seconds": float(clip["end_seconds"]),
+            })
+        return {
+            "path": output_path,
+            "source_seconds": seconds,
+            "clip_count": len(exported),
+            "clips": exported,
+        }
     else:
-        render_clip(source, result, job, ranges)
-    if operation in {"clip", "podcast"} and job.get("production"):
+        raise ValueError("Unexpected media operation.")
+    if operation == "podcast" and job.get("production"):
         from production import finish
 
         result = finish(result, folder, job["production"], download)
+    measured = measured_output_duration(result) if operation == "animate-scene" else None
     receipt = upload_result(target, result, output_path)
-    if operation in {"clip", "podcast"}:
+    if operation == "podcast":
         receipt["source_seconds"] = seconds
+    elif operation == "animate-scene":
+        receipt.update({"duration": measured, "kind": "video"})
     return receipt
 
 
@@ -291,7 +370,7 @@ def render_clip(source, destination, job, ranges):
         cfg.clips.highlight_mode = "visual"
         cfg.export.caption_style = "none"
     cfg.export.ratio = job["aspect"]
-    cfg.clips.max_clips = 1
+    cfg.clips.max_clips = int(job.get("max_clips", 1))
     cfg.export.prefer_hardware_encoder = False
     db.init()
     src = ingest.ingest_file(source)
@@ -307,10 +386,21 @@ def render_clip(source, destination, job, ranges):
         )
     )
     asyncio.run(runner.PipelineRunner(task, src, settings=cfg).run())
-    products = list((paths.exports_dir() / task.id).glob("*.mp4"))
-    if len(products) != 1:
-        raise ValueError("The source did not yield one complete highlight.")
-    products[0].replace(destination)
+    selected = store.list_clips(task.id)
+    if not 1 <= len(selected) <= cfg.clips.max_clips:
+        raise ValueError("The source did not yield eligible highlights.")
+    exported = []
+    for clip in selected:
+        versions = store.list_exports(clip.id)
+        if len(versions) != 1 or not Path(versions[0].path).is_file():
+            raise ValueError("An eligible highlight was not fully exported.")
+        exported.append({
+            "file": Path(versions[0].path),
+            "title": clip.title or f"Highlight {clip.rank}",
+            "start_seconds": clip.start_s,
+            "end_seconds": clip.end_s,
+        })
+    return exported
 
 
 def handler(event):

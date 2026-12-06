@@ -389,8 +389,11 @@ def build_router(user_dependency,capable):
             actual=order.model_copy(update={"request_id":data.request_id,"max_credits":raw_rate})
             job=store.reserve(db,uid,actual,True)
             old=db.execute(
-                "select id from public.autoclip_project_render_links where job_id=%s",(job["id"],)
+                "select project_id from public.autoclip_project_render_links where job_id=%s",
+                (job["id"],),
             ).fetchone()
+            if old and old["project_id"]!=project_id:
+                raise HTTPException(409,"This request ID belongs to another project.")
             if not old:
                 additional=total-raw_rate
                 if additional:
@@ -448,6 +451,16 @@ def build_router(user_dependency,capable):
             base=quote(task)
             task=task.model_copy(update={"request_id":data.request_id,"max_credits":base})
             job=store.reserve(db,uid,task,True)
+            existing=db.execute(
+                "select project_id from public.autoclip_project_render_links where job_id=%s",
+                (job["id"],),
+            ).fetchone()
+            if existing:
+                if existing["project_id"]!=project_id:
+                    raise HTTPException(409,"This request ID belongs to another project.")
+                # Idempotent replay. The original charge, production mix and
+                # project status were already persisted. Do not reserve AGAIN.
+                return {"job_id":job["id"],"status":job["status"]}
             added=expected-base
             if added:
                 locked=store.account(db,uid,True)
@@ -475,6 +488,59 @@ def build_router(user_dependency,capable):
                 "where id=%s and user_id=%s",(project_id,uid)
             )
         return {"job_id":job["id"],"status":job["status"]}
+
+    @router.get("/projects/{project_id}/scene/quote")
+    def scene_quote(project_id:UUID,uid:UUID=uid_dep):
+        if not capable("runpod-scene","company"):
+            raise HTTPException(503,"The scene animation worker is not configured.")
+        with store.connection() as db:
+            store.require_plan(store.account(db,uid))
+            path,order=scene_order(db,uid,project_id)
+        # Probe signed footage OUTSIDE database transactions to avoid holding
+        # row locks while FFprobe reads the remote, private media object.
+        info=probe(path)
+        if info["media_type"]!="video":
+            raise HTTPException(422,"Scene animation needs source video footage.")
+        return {"credits":quote(order),"duration_seconds":order.seconds,"aspect":order.aspect}
+
+    @router.post("/projects/{project_id}/scene/render",status_code=202)
+    def scene_render(project_id:UUID,data:RenderRequest,uid:UUID=uid_dep):
+        if not capable("runpod-scene","company"):
+            raise HTTPException(503,"The scene animation worker is not configured.")
+        with store.connection() as db:
+            path,order=scene_order(db,uid,project_id)
+        info=probe(path)
+        if info["media_type"]!="video":
+            raise HTTPException(422,"Scene animation needs source video footage.")
+        expected=quote(order)
+        if data.max_credits<expected:
+            raise HTTPException(409,"The scene animation quote changed. Review a fresh estimate.")
+        with store.connection() as db:
+            # Recheck project ownership and source before reserving actual
+            # credits. Source storage objects use immutable, owner-scoped UUIDs.
+            path,order=scene_order(db,uid,project_id)
+            reserved=order.model_copy(update={
+                "request_id":data.request_id,"max_credits":data.max_credits,
+            })
+            job=store.reserve(db,uid,reserved,True)
+            existing=db.execute(
+                "select project_id from public.autoclip_project_render_links where job_id=%s",
+                (job["id"],),
+            ).fetchone()
+            if existing:
+                if existing["project_id"]!=project_id:
+                    raise HTTPException(409,"This request ID belongs to another project.")
+                return {"job_id":job["id"],"status":job["status"],"credits":expected}
+            db.execute(
+                "insert into public.autoclip_project_render_links(user_id,project_id,job_id)"
+                " values(%s,%s,%s) on conflict(job_id) do nothing",
+                (uid,project_id,job["id"]),
+            )
+            db.execute(
+                "update public.autoclip_projects set status='queued',updated_at=now() "
+                "where id=%s and user_id=%s", (project_id,uid),
+            )
+        return {"job_id":job["id"],"status":job["status"],"credits":expected}
 
     return router
 
@@ -585,7 +651,9 @@ def finalize_project(db, jid, success, result=None):
     )
     if not success or not result or not result.get("path"):
         return
-    # A stable job id is a durable de-duplication key for completed outputs.
+    # A stable job id de-duplicates ALL exports from the same settled job.
+    # The clipping worker reports each actual encoded highlight with its
+    # verified storage path and source-clock start/end; never fabricate cuts.
     already=db.execute(
         "select id from public.autoclip_exports "
         "where project_id=%s and user_id=%s and metadata->>'job_id'=%s",
@@ -596,15 +664,65 @@ def finalize_project(db, jid, success, result=None):
     result_path=result["path"]
     if not str(result_path).startswith(str(uid)+"/outputs/"):
         raise ValueError("Worker output belongs to a different account.")
-    db.execute(
-        "insert into public.autoclip_exports(user_id,project_id,storage_path,aspect_ratio,metadata) "
-        "values(%s,%s,%s,'16:9',%s)",
-        (uid,pid,result_path,Jsonb({
-            "job_id":str(jid),"kind":result.get("kind","video"),
-            "duration":result.get("duration"),"shots":result.get("shots"),
-            "caption_status":result.get("captions_status","off"),
-        })),
-    )
+    task=db.execute(
+        "select capability,payload from public.autoclip_jobs where id=%s and user_id=%s",
+        (jid,uid),
+    ).fetchone()
+    if not task:
+        raise ValueError("The completed job no longer exists.")
+    aspect=(task["payload"] or {}).get("aspect","16:9")
+    if aspect not in ("16:9","9:16","1:1"):
+        raise ValueError("Unexpected output aspect ratio.")
+
+    clips=result.get("clips")
+    if clips:
+        if task["capability"]!="runpod-clip":
+            raise ValueError("Unexpected multi-clip result from another worker.")
+        source=db.execute(
+            "select id from public.autoclip_sources "
+            "where project_id=%s and user_id=%s order by created_at desc limit 1",
+            (pid,uid),
+        ).fetchone()
+        source_id=source["id"] if source else None
+        for rank,clip in enumerate(clips,start=1):
+            path=clip["path"]
+            if not str(path).startswith(str(uid)+"/outputs/"):
+                raise ValueError("Highlight file belongs to another account.")
+            created=db.execute(
+                "insert into public.autoclip_clips"
+                "(user_id,project_id,source_id,title,start_seconds,end_seconds,status) "
+                "values(%s,%s,%s,%s,%s,%s,'exported') returning id",
+                (uid,pid,source_id,clip["title"],clip["start_seconds"],clip["end_seconds"]),
+            ).fetchone()
+            if not created:
+                raise ValueError("Failed to store the generated highlight.")
+            db.execute(
+                "insert into public.autoclip_exports"
+                "(user_id,project_id,clip_id,storage_path,aspect_ratio,metadata) "
+                "values(%s,%s,%s,%s,%s,%s)",
+                (uid,pid,created["id"],path,aspect,Jsonb({
+                    "job_id":str(jid),"kind":"video","rank":rank,
+                    "title":clip["title"],"clip_count":len(clips),
+                    "start_seconds":clip["start_seconds"],
+                    "end_seconds":clip["end_seconds"],
+                    "duration":round(clip["end_seconds"]-clip["start_seconds"],3),
+                    "source_duration":result.get("source_seconds"),
+                })),
+            )
+    else:
+        # Backwards compatibility for previous single-output jobs.
+        db.execute(
+            "insert into public.autoclip_exports"
+            "(user_id,project_id,storage_path,aspect_ratio,metadata) "
+            "values(%s,%s,%s,%s,%s)",
+            (uid,pid,result_path,aspect,Jsonb({
+                "job_id":str(jid),"kind":result.get("kind","video"),
+                "duration":result.get("duration"),
+                "source_duration":result.get("source_seconds"),
+                "shots":result.get("shots"),
+                "caption_status":result.get("captions_status","off"),
+            })),
+        )
     # The first successful automatic render becomes an editable timeline for
     # Pro+; later manual edits preserve their existing revision and document.
     acct=store.account(db,uid)
@@ -661,3 +779,39 @@ def finalize_project(db, jid, success, result=None):
         "values(%s,%s,%s) on conflict(project_id) do nothing",
         (pid,uid,Jsonb(document)),
     )
+
+
+def scene_order(db,uid,project_id):
+    """Create an owner-verified, actually executable Wan scene animation order.
+
+    Source paths come exclusively from private project-linked Supabase uploads.
+    This is not a placeholder project that saves a title without a worker job.
+    """
+    project=authorized_project(db,uid,project_id,"video")
+    settings=project.get("settings") or {}
+    prompt=settings.get("scene_prompt")
+    if not isinstance(prompt,str) or not 10<=len(prompt.strip())<=6000:
+        raise HTTPException(422,"Describe the scene animation in 10?6000 characters.")
+    seconds=settings.get("scene_seconds",5)
+    aspect=settings.get("scene_aspect","16:9")
+    if isinstance(seconds,bool) or not isinstance(seconds,int) or not 3<=seconds<=20:
+        raise HTTPException(422,"The animated scene must be 3?20 seconds.")
+    if aspect not in ("16:9","9:16","1:1"):
+        raise HTTPException(422,"Choose a supported scene aspect ratio.")
+    source=db.execute(
+        "select source_type,storage_path from public.autoclip_sources "
+        "where project_id=%s and user_id=%s order by created_at desc limit 1",
+        (project_id,uid),
+    ).fetchone()
+    if not source or source["source_type"]!="upload" or not source["storage_path"]:
+        raise HTTPException(409,"Upload source footage before generating the scene.")
+    path=source["storage_path"]
+    if not path_ok(path,uid) or PurePosixPath(path).suffix.lower() not in (
+        ".mp4",".mov",".m4v",".mkv",".webm",
+    ):
+        raise HTTPException(422,"Scene source must be private video uploaded to this account.")
+    order=Order(
+        request_id=uuid4(),capability="runpod-scene",funding="company",
+        source_path=path,seconds=seconds,aspect=aspect,prompt=prompt.strip(),
+    )
+    return path,order

@@ -188,6 +188,9 @@ def test_real_order_signed_packet_media_and_receipt(tmp_path, monkeypatch, capab
         assert result["path"] == output_path and store[output_path].startswith(b"\x00\x00")
         if kind in ("runpod-clip", "runpod-podcast"):
             assert result["source_seconds"] == pytest.approx(probe(seed).duration_s, abs=0.08)
+        if kind in ("runpod-video", "runpod-scene"):
+            assert result["duration"] == pytest.approx(3, abs=0.08)
+            assert result["kind"] == "video"
         finished = tmp_path / "verify.mp4"
         finished.write_bytes(store[output_path])
         measured = probe(finished)

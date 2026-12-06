@@ -132,3 +132,60 @@ def validated_studio_receipt(result: dict, manifest: dict, seconds: int) -> dict
     if len(json.dumps(clean, ensure_ascii=False).encode("utf-8")) > 900_000:
         raise InvalidMediaReceipt("Studio timeline metadata exceeds the database limit.")
     return clean
+
+
+class InvalidClipReceipt(ValueError):
+    """A clipping worker reported an unowned or inconsistent output."""
+
+
+def validated_clip_receipt(job: dict, result: dict) -> dict:
+    """Verify that every reported highlight is real-addressable and account-owned.
+
+    The returned paths are deterministic: the first video uses the job ID;
+    extras use a numbered suffix. A worker may deliver fewer good moments
+    than quoted, but may never report more and charge for nonexistent videos.
+    """
+    request = job.get("payload") or {}
+    count = request.get("max_clips", 1)
+    if isinstance(count, bool) or not isinstance(count, int) or not 1 <= count <= 20:
+        raise InvalidClipReceipt("Invalid requested clip count.")
+    output = result.get("clips")
+    if output is None and count == 1:
+        # A pre-upgrade single-clip job can still reconcile its verified file.
+        # Never synthesize fake clip data for an old worker response.
+        return {}
+    if not isinstance(output, list):
+        raise InvalidClipReceipt("The worker did not return highlight metadata.")
+    delivered = result.get("clip_count")
+    if (isinstance(delivered, bool) or not isinstance(delivered, int)
+            or delivered != len(output) or not 1 <= delivered <= count):
+        raise InvalidClipReceipt("Incorrect delivered highlight count.")
+
+    source_seconds = finite(
+        result.get("source_seconds"), "clip source duration", .001,
+        float(request.get("seconds", 0)) + .1,
+    )
+    user_id, job_id = str(job["user_id"]), str(job["id"])
+    clips = []
+    for index, item in enumerate(output, start=1):
+        if not isinstance(item, dict):
+            raise InvalidClipReceipt("Invalid highlight metadata.")
+        expected = (
+            f"{user_id}/outputs/{job_id}.mp4" if index == 1 else
+            f"{user_id}/outputs/{job_id}-{index}.mp4"
+        )
+        if item.get("path") != expected:
+            raise InvalidClipReceipt("Highlight path belongs to a different output slot.")
+        name = item.get("title")
+        if (not isinstance(name, str) or not 1 <= len(name.strip()) <= 240
+                or any(ord(c) < 32 and c not in "\t" for c in name)):
+            raise InvalidClipReceipt("Invalid highlight title.")
+        start = finite(item.get("start_seconds"), "highlight start", 0, source_seconds)
+        end = finite(item.get("end_seconds"), "highlight end", start + .001, source_seconds + .1)
+        clips.append({
+            "path": expected,
+            "title": name.strip(),
+            "start_seconds": start,
+            "end_seconds": end,
+        })
+    return {"clip_count": delivered, "clips": clips}

@@ -91,7 +91,9 @@ def schedule(uid: UUID, req: PublishRequest):
 def claim():
     with store.connection() as db:
         job = db.execute(
-            "select q.*,e.storage_path,p.title from public.autoclip_upload_queue q "
+            "select q.*,e.storage_path,"
+            "coalesce(nullif(e.metadata->>'title',''),p.title) as title "
+            "from public.autoclip_upload_queue q "
             "join public.autoclip_exports e on e.id=q.export_id and e.user_id=q.user_id "
             "join public.autoclip_projects p on p.id=e.project_id and p.user_id=q.user_id "
             "where q.status='scheduled' and q.platform='youtube' and "
@@ -103,10 +105,35 @@ def claim():
             return None
         db.execute(
             "update public.autoclip_upload_queue "
-            "set status='publishing',last_error=null where id=%s",
+            "set status='publishing',claimed_at=now(),last_error=null where id=%s",
             (job["id"],),
         )
     return job
+
+
+def reconcile_stale(limit: int = 20) -> int:
+    """Place interrupted uploads in manual review, never requeue them.
+
+    A killed publisher might have uploaded the video before it lost its API
+    response. Automatically retrying could post identical content twice.
+    """
+    if not 1 <= limit <= 100:
+        raise ValueError("Unsupported publisher recovery batch size.")
+    with store.connection() as db:
+        rows=db.execute(
+            "select id from public.autoclip_upload_queue "
+            "where status='publishing' and claimed_at<now()-interval '4 hours' "
+            "order by claimed_at limit %s for update skip locked",
+            (limit,),
+        ).fetchall()
+        for row in rows:
+            db.execute(
+                "update public.autoclip_upload_queue set status='review',"
+                "last_error=%s where id=%s",
+                ("This upload was interrupted. Check YouTube Studio for an already "
+                 "published video before retrying manually.",row["id"]),
+            )
+    return len(rows)
 
 
 def youtube_upload(job):

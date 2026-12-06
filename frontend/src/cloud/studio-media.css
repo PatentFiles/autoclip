@@ -114,3 +114,12 @@
 /* Lightweight waveform peaks: worker-derived normalized RMS, max 120 bins. */
 .ac-real-waveform {display:flex;gap:1px;align-items:center;height:22px;width:100%;overflow:hidden;padding:0 2px;}
 .ac-real-waveform i {display:block;flex:1;max-width:4px;min-width:1px;border-radius:1px;background:linear-gradient(180deg,#89cfbf,#357f70);opacity:.85;}
+
+
+/* Actual clip exports: separate private signed videos, not preview placeholders. */
+.ac-rendered-clip-grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,255px),1fr));gap:12px;}
+.ac-rendered-clip {background:#151519;border:1px solid #363035;border-radius:11px;display:grid;align-content:start;gap:10px;padding:14px;min-width:0;}
+.ac-rendered-clip strong {font-size:14px;overflow-wrap:anywhere;}
+.ac-rendered-clip small {font-size:12px;color:#b8afb0;}
+.ac-rendered-clip video {display:block;width:100%;height:auto;max-height:410px;aspect-ratio:9/16;object-fit:contain;border-radius:7px;background:#0a0a0d;}
+.ac-rendered-clip .wc-buttons {display:flex;gap:7px;flex-wrap:wrap;}

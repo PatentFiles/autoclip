@@ -124,15 +124,21 @@ def tick(client):
                         )
                 return True
         with store.connection() as db:
-            if (
-                result.get("path")
-                and not db.execute(
-                    """select name from storage.objects
-                where bucket_id='autoclip-media' and name=%s""",
-                    (result["path"],),
-                ).fetchone()
-            ):
-                raise ValueError("Generated object missing")
+            # An accepted receipt alone is not proof that every paid clip was
+            # uploaded. Verify all private objects together, not only the first
+            # video, before settling credits and marking the project complete.
+            paths = [result["path"]] if result.get("path") else []
+            if result.get("clips"):
+                paths.extend(c["path"] for c in result["clips"])
+            paths = list(dict.fromkeys(paths))
+            if paths:
+                found = db.execute(
+                    "select count(*) as n from storage.objects "
+                    "where bucket_id='autoclip-media' and name=any(%s)",
+                    (paths,),
+                ).fetchone()["n"]
+                if found != len(paths):
+                    raise ValueError("Generated media object missing")
             store.settle(db, jid, True, result=result)
     except providers.Rejected as exc:
         with store.connection() as db:

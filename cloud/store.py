@@ -167,12 +167,34 @@ def settle(db, jid, success, *, result=None, error=None):
         if not seconds.is_finite() or seconds <= 0:
             raise ValueError("Invalid measured source duration")
         rate = Decimal(row["payload"]["_rate_per_minute"])
+        requested = int(row["payload"].get("max_clips", 1))
+        actual = (
+            result.get("clip_count", 1)
+            if row["capability"] == "runpod-clip" else 1
+        )
+        if (
+            isinstance(actual, bool) or not isinstance(actual, int)
+            or not 1 <= actual <= requested
+            or (row["capability"] == "runpod-clip" and requested > 1
+                and "clip_count" not in result)
+        ):
+            raise ValueError("Invalid actual highlight count for billing.")
+        # The user approved a maximum. Release unused candidate and
+        # per-clip production surcharges when fewer highlights are possible.
+        clip_surcharge = (
+            actual - 1 if row["capability"] == "runpod-clip"
+            else int(row["payload"].get("_clip_surcharge", 0))
+        )
+        mix = math.ceil(
+            int(row["payload"].get("_mix_surcharge", 0)) * actual / requested
+        )
+        studio = math.ceil(
+            int(row["payload"].get("_studio_surcharge", 0)) * actual / requested
+        )
         charge = min(
             reserved,
             math.ceil(rate * math.ceil(seconds / 60))
-            + int(row["payload"].get("_mix_surcharge", 0))
-            + int(row["payload"].get("_clip_surcharge", 0))
-            + int(row["payload"].get("_studio_surcharge", 0)),
+            + mix + clip_surcharge + studio,
         )
     balance_change(db, row["user_id"], reserved - charge)
     db.execute(

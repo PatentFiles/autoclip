@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { cloudDatabase, useCloudSession } from './CloudData'
 import { call, configured } from './client'
 
-type Export = { id:string; project_id:string; storage_path:string|null; created_at:string }
+type Export = { id:string; project_id:string; storage_path:string|null; created_at:string; metadata?:{title?:string;rank?:number} }
 type Queue = { id:string; export_id:string|null; platform:string; status:string; scheduled_at:string|null; published_url:string|null; last_error:string|null; privacy:string; created_at:string; thumbnail_status:string }
 export function CloudPublishingPage(){
   const session=useCloudSession(), db=cloudDatabase()
+  const [params]=useSearchParams(),requestedExport=params.get('export_id')
   const [exports,setExports]=useState<Export[]>([]), [titles,setTitles]=useState<Record<string,string>>({})
   const [queue,setQueue]=useState<Queue[]>([]), [connected,setConnected]=useState('')
   const [selected,setSelected]=useState(''),[description,setDescription]=useState(''),[scheduled,setScheduled]=useState('')
@@ -14,7 +15,7 @@ export function CloudPublishingPage(){
   const [busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[error,setError]=useState('')
   const refresh=useCallback(async()=>{
     const [a,b,c,d]=await Promise.all([
-      db.from('autoclip_exports').select('id,project_id,storage_path,created_at').eq('user_id',session.user.id).order('created_at',{ascending:false}).limit(100),
+      db.from('autoclip_exports').select('id,project_id,storage_path,created_at,metadata').eq('user_id',session.user.id).order('created_at',{ascending:false}).limit(100),
       db.from('autoclip_projects').select('id,title').eq('user_id',session.user.id).limit(200),
       db.from('autoclip_upload_queue').select('id,export_id,platform,status,scheduled_at,published_url,last_error,privacy,created_at,thumbnail_status').eq('user_id',session.user.id).order('created_at',{ascending:false}).limit(100),
       db.from('autoclip_connections').select('provider,connection_status,account_label').eq('user_id',session.user.id),
@@ -23,17 +24,21 @@ export function CloudPublishingPage(){
     if(failure)throw failure
     const ready=(a.data||[]).filter(item=>!!item.storage_path) as Export[]
     setExports(ready)
-    setSelected(v=>v&&ready.some(e=>e.id===v)?v:ready[0]?.id||'')
+    setSelected(v=>v&&ready.some(e=>e.id===v)?v:(requestedExport&&ready.some(e=>e.id===requestedExport)?requestedExport:ready[0]?.id||''))
     setTitles(Object.fromEntries((b.data||[]).map(p=>[p.id,p.title])))
     setQueue((c.data||[]) as Queue[])
     setConnected(d.data?.find(p=>p.provider==='youtube'&&p.connection_status==='connected')?.account_label||'')
-  },[db,session.user.id])
+  },[db,session.user.id,requestedExport])
   useEffect(()=>{
     void refresh().catch(e=>setError(String(e)))
     const timer=window.setInterval(()=>{void refresh().catch(()=>undefined)},30000)
     return ()=>window.clearInterval(timer)
   },[refresh])
-  const name=(id:string|null)=>titles[exports.find(e=>e.id===id)?.project_id||'']||'Video export'
+  const name=(id:string|null)=>{
+    const item=exports.find(e=>e.id===id)
+    const project=titles[item?.project_id||'']||'Video export'
+    return item?.metadata?.title?project+' / '+item.metadata.title:project
+  }
   async function submit(e:FormEvent){
     e.preventDefault()
     if(!configured||!selected||!connected||busy)return

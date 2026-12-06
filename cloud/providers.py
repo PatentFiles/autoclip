@@ -11,7 +11,9 @@ from urllib.parse import urlsplit
 
 from . import gateway
 from .core import CAPS
-from .receipts import InvalidMediaReceipt, validated_studio_receipt
+from .receipts import (
+    InvalidClipReceipt, InvalidMediaReceipt, validated_clip_receipt, validated_studio_receipt,
+)
 
 HIGGS = "https://api.higgsfield.ai"
 RUNPOD = "https://api.runpod.ai/v2"
@@ -447,7 +449,25 @@ def poll(client, job, key):
                 sec = float(result["source_seconds"])
                 if not math.isfinite(sec) or sec <= 0:
                     raise ValueError("Invalid worker source duration")
+                if sec > float(job["payload"]["seconds"]) + .1:
+                    raise Rejected("Measured source duration exceeds the reserved maximum.")
                 verified["source_seconds"] = sec
+            if kind in ("runpod-video", "runpod-scene") and "duration" in result:
+                duration = float(result["duration"])
+                if (
+                    not math.isfinite(duration) or duration <= 0
+                    or duration > float(job["payload"]["seconds"]) + 1
+                ):
+                    raise Rejected("The generated video duration did not match the job.")
+                verified["duration"] = duration
+                verified["kind"] = "video"
+            if kind == "runpod-clip":
+                try:
+                    verified.update(validated_clip_receipt(job, result))
+                except (InvalidClipReceipt, InvalidMediaReceipt) as exc:
+                    raise Rejected(
+                        "The worker returned invalid or unowned highlight outputs."
+                    ) from exc
             if kind == "runpod-podcast" and job["payload"].get("studio"):
                 # A paid studio result must include measurable, owner-validated
                 # edit decisions. Never charge for a bare output path that

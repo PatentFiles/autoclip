@@ -32,7 +32,10 @@ function CloudDraftMode({mode}:{mode:Exclude<Mode,'podcast'>}){
   const [profiles,setProfiles]=useState<Profile[]>([]),[profileId,setProfileId]=useState('')
   const [title,setTitle]=useState(''),[sourceUrl,setSourceUrl]=useState('')
   const [file,setFile]=useState<File|null>(null),[coverFile,setCoverFile]=useState<File|null>(null)
-  const [maxClips,setMaxClips]=useState(10),[mix,setMix]=useState<MediaMix>(emptyMix)
+  const [maxClips,setMaxClips]=useState(10),[sourceMinutes,setSourceMinutes]=useState('')
+  const [scenePrompt,setScenePrompt]=useState(''),[sceneSeconds,setSceneSeconds]=useState(5)
+  const [sceneAspect,setSceneAspect]=useState<'16:9'|'9:16'|'1:1'>('16:9')
+  const [mix,setMix]=useState<MediaMix>(emptyMix)
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[progress,setProgress]=useState('')
   const sourceProject=params.get('source_project')
   useEffect(()=>{
@@ -61,11 +64,24 @@ function CloudDraftMode({mode}:{mode:Exclude<Mode,'podcast'>}){
       if(coverFile&&(!configured||coverFile.size<=0||coverFile.size>2*1024*1024||
         !['image/jpeg','image/png','image/webp'].includes(coverFile.type)))
         throw Error('A thumbnail must be a JPG, PNG or WebP under 2 MB and requires the hosted API.')
+      if(mode==='video'){
+        if(!file)throw Error('Upload the original scene footage for Wan animation.')
+        if(scenePrompt.trim().length<10)
+          throw Error('Enter at least ten characters describing the motion you want generated.')
+      }
+      if(mode==='clips' && !sourceProject && sourceUrl.trim()){
+        if(file)throw Error('Select either an uploaded source video or a YouTube link.')
+        const minutes=Number(sourceMinutes)
+        if(!sourceMinutes.trim()||!Number.isFinite(minutes)||minutes<1||minutes>120)
+          throw Error('Enter the source video length (1 to 120 minutes) so credits can be reserved accurately.')
+      }
       const settings={
         production:Object.fromEntries(Object.entries(mix).filter(([key,value])=>key==='gain_db'||!!value)),
         ...(sourceProject?{source_project:sourceProject}:{}),
-        ...(sourceUrl.trim()?{source_url:sourceUrl.trim()}:{}),
+        ...(sourceUrl.trim()?{source_url:sourceUrl.trim(),source_minutes:Number(sourceMinutes)}:{}),
         ...(mode==='clips'?{max_clips:maxClips}:{}),
+        ...(mode==='video'?{scene_prompt:scenePrompt.trim(),scene_seconds:sceneSeconds,
+          scene_aspect:sceneAspect}:{}),
       }
       const {data:project,error:failure}=await db.from('autoclip_projects')
         .insert({user_id:session.user.id,profile_id:profileId||null,
@@ -111,6 +127,13 @@ function CloudDraftMode({mode}:{mode:Exclude<Mode,'podcast'>}){
           <p className="ac-muted">A finished podcast is linked as the source. No second upload is necessary.</p>:
           <label>YouTube source URL (optional)<input type="url" value={sourceUrl}
             onChange={e=>setSourceUrl(e.target.value)} placeholder="https://www.youtube.com/watch?v=…"/></label>}
+          {!sourceProject&&sourceUrl.trim()&&<label>YouTube source length (minutes)
+            <input type="number" min="1" max="120" step="1" required
+              value={sourceMinutes} onChange={e=>setSourceMinutes(e.target.value)}
+              placeholder="Enter the actual duration"/>
+            <small className="ac-muted">This is the maximum processing length used in the credit quote.
+              Unused source minutes are released after the worker verifies the real duration.</small>
+          </label>}
           <label>Maximum highlight candidates per run
             <select value={maxClips} onChange={e=>setMaxClips(Number(e.target.value))}>
               {[1,3,5,10,15,20].map(v=><option key={v} value={v}>{v} clips</option>)}
@@ -118,8 +141,29 @@ function CloudDraftMode({mode}:{mode:Exclude<Mode,'podcast'>}){
           </label>
           <p className="ac-muted">The current GPU pipeline processes up to 20 candidate clips per run. For more highlights, you can start another run or adjust your source. Each job has its own credit quote.</p>
         </>}
-        <label>{mode==='music'?'Performance audio or source video':'Source footage (optional)'}
-          <input type="file" accept="video/*,audio/*,.mkv,.m4a,.wav"
+        {mode==='video'&&<div className="ac-form">
+          <label>Describe the animated scene
+            <textarea rows={3} value={scenePrompt} maxLength={6000} minLength={10} required
+              onChange={e=>setScenePrompt(e.target.value)}
+              placeholder="Animate the camera moving through the scene, with realistic motion and cinematic lighting."/>
+          </label>
+          <div className="wc-buttons">
+            <label>Generated video duration
+              <select value={sceneSeconds} onChange={e=>setSceneSeconds(Number(e.target.value))}>
+                {[3,5,8,10,15,20].map(value=><option key={value} value={value}>{value} seconds</option>)}
+              </select></label>
+            <label>Output aspect ratio
+              <select value={sceneAspect} onChange={e=>setSceneAspect(e.target.value as '16:9'|'9:16'|'1:1')}>
+                <option value="16:9">16:9 ? Landscape</option>
+                <option value="9:16">9:16 ? Portrait</option>
+                <option value="1:1">1:1 ? Square</option>
+              </select></label>
+          </div>
+        </div>}
+        <label>{mode==='music'?'Performance audio or source video':
+          mode==='video'?'Original scene video (required)':'Source footage (optional)'}
+          <input type="file" required={mode==='video'}
+            accept={mode==='video'?'video/*,.mkv,.mov,.mp4,.webm':'video/*,audio/*,.mkv,.m4a,.wav'}
             onChange={e=>setFile(e.target.files?.[0]||null)}/></label>
       </form>
     </section>
