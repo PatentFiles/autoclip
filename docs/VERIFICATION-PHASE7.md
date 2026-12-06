@@ -119,3 +119,16 @@ https://github.com/PatentFiles/autoclip/actions/runs/47690035680.
 environment/container corrections require a **new** hosted CI run before the
 Docker and media jobs can be marked green. Linux image availability and remote
 provider deployments have not been validated by local Windows builds.
+
+
+## Hosted CI follow-up: real failures beyond the initial smoke tests
+
+Second hosted GitHub Actions run for commit `d0bca3f`:
+https://github.com/PatentFiles/autoclip/actions/runs/47690728043
+
+- **Frontend, hosted browser/WCAG, Ubuntu Python 3.11/3.12, real-media E2E**: passed in GitHub. The media-E2E run validates actual faster-whisper and MediaPipe processing against the pinned interview sample on Linux.
+- **Cloud security test job** failed setting up the disposable PostgreSQL test cluster under Linux. Ubuntu's unversioned `postgresql` package selected PostgreSQL 18 instead of production PostgreSQL 17. The fixture also relied on the system Unix-socket location, which can be unwritable to a non-root runner. The workflow now installs `postgresql-17` explicitly; the fixture puts its Unix socket in its own writable temp directory and prints the test server log on startup failures. No live Supabase writes were involved.
+- **Docker** failed again after the catalog fix, because the Profiles page also imports `docs/social-connections.md?raw` into the frontend. The Docker frontend build stage now copies `docs/` as well as `catalog/` before building. A static regression checks both imports.
+- **macOS backend** had FFmpeg with `ass` properly installed, but a `printf | grep -q` pipeline produced SIGPIPE under GitHub `pipefail`. The workflow now checks the captured FFmpeg filter list using Bash `[[ string =~ regex ]]` without a pipe, preserving strict validation without false failures.
+
+The second run **was not green overall**. Corrections above are source changes awaiting a fresh actual hosted CI run; only that new run can verify Linux startup, the Docker container and macOS completion. The live public Bolt site still serves the older client and has not been deployed in this phase.

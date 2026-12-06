@@ -14,9 +14,12 @@ def test_docker_build_includes_authoritative_pricing_catalog():
     assert (ROOT / "catalog" / "pricing.json").is_file()
     assert (
         docker.index("COPY catalog/ ./catalog/")
+        < docker.index("COPY docs/ ./docs/")
         < docker.index("COPY frontend/ ./frontend/")
         < docker.index("RUN npm run build")
     )
+    # Profiles imports this markdown guide with a ?raw Vite import.
+    assert (ROOT / "docs" / "social-connections.md").is_file()
     assert not any(
         line == "catalog" or line == "catalog/"
         for line in (ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines()
@@ -27,6 +30,8 @@ def test_cloud_security_ci_imports_root_package_with_python_module():
     ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     assert "uv run --no-sync python -m pytest cloud/tests cloud/worker -q" in ci
     assert "uv run --no-sync pytest cloud/tests cloud/worker -q" not in ci
+    assert "sudo apt-get install -y postgresql-17" in ci
+    assert "/usr/lib/postgresql/17/bin/initdb" in ci
 
 
 def test_linux_headless_face_processing_dependencies_present():

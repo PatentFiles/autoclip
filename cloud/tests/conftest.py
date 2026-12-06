@@ -1,5 +1,6 @@
 """Disposable loopback PostgreSQL; imitates only Supabase-owned auth/storage tables."""
 
+import os
 import secrets
 import shutil
 import socket
@@ -47,7 +48,13 @@ def pg(tmp_path_factory):
         check=True,
     )
     pw.unlink()
-    subprocess.run(
+    # Debian/Ubuntu PostgreSQL binaries default to /var/run/postgresql for
+    # Unix sockets. The non-root GitHub runner cannot create files there.
+    # Keep this disposable cluster's socket inside its own writable tmp dir.
+    options = f"-h 127.0.0.1 -p {port}"
+    if os.name != "nt":
+        options += f" -k {base}"
+    result = subprocess.run(
         [
             binaries["pg_ctl"],
             "-D",
@@ -56,15 +63,24 @@ def pg(tmp_path_factory):
             str(base / "server.log"),
             "-w",
             "-o",
-            f"-h 127.0.0.1 -p {port}",
+            options,
             "start",
         ],
+        # PostgreSQL's detached postmaster can inherit stdout/stderr pipes.
+        # Capturing them here makes subprocess.communicate hang on Windows.
+        # The separate server.log records startup failures on every OS.
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
-        check=True,
+        check=False,
         timeout=60,
     )
+    if result.returncode != 0:
+        # Fail with the PostgreSQL server's actual startup failure instead of
+        # reporting 70 unrelated tests as opaque CalledProcessError failures.
+        log = base / "server.log"
+        tail = log.read_text(errors="replace")[-1800:] if log.exists() else "no server.log"
+        raise RuntimeError("Disposable test PostgreSQL could not start: " + tail)
     dsn = f"postgresql://postgres:{password}@127.0.0.1:{port}/postgres"
     try:
         with psycopg.connect(dsn, autocommit=True) as db:

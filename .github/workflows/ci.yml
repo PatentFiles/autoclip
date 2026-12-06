@@ -63,7 +63,7 @@ jobs:
         run: |
           ffmpeg -hide_banner -version | head -n 1
           filters="$(ffmpeg -hide_banner -filters 2>/dev/null || true)"
-          if printf '%s\n' "$filters" | grep -qE '[[:space:]]ass[[:space:]]'; then
+          if [[ "$filters" =~ [[:space:]]ass[[:space:]] ]]; then
             echo "ass filter present"
           else
             echo "::error::This ffmpeg has no 'ass' filter; captions cannot be burned in."
@@ -147,8 +147,10 @@ jobs:
         # cluster. CI never touches customer Supabase data.
         run: |
           sudo apt-get update
-          sudo apt-get install -y postgresql
-          PG_BIN="$(find /usr/lib/postgresql -name initdb -type f | head -n 1)"
+          # Match the actual production PostgreSQL major version (17), not
+          # the rolling OS metapackage, which selected PostgreSQL 18.
+          sudo apt-get install -y postgresql-17
+          PG_BIN="/usr/lib/postgresql/17/bin/initdb"
           test -x "$PG_BIN"
           echo "$(dirname "$PG_BIN")" >> "$GITHUB_PATH"
 

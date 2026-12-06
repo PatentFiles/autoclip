@@ -22,7 +22,9 @@ RUN npm ci --no-audit --no-fund
 
 # Hosted pricing UI imports the authoritative catalog directly during TS build.
 # Without this copy Docker fails while local builds appear successful.
+# The Profiles help screen bundles a markdown guide via Vite ?raw imports.
 COPY catalog/ ./catalog/
+COPY docs/ ./docs/
 COPY frontend/ ./frontend/
 RUN npm run build
 
