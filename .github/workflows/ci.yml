@@ -167,6 +167,121 @@ jobs:
       - name: Run cloud RLS, billing, provider and API security tests
         run: uv run --no-sync pytest cloud/tests cloud/worker -q
 
+      - name: Check ASGI resilience and rate limiting under local load
+        run: |
+          mkdir -p .qa-evidence
+          uv run --no-sync python packaging/qa/phase5_api_load.py --output .qa-evidence/api-load.json
+
+      - name: Upload isolated API load report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-load-baseline
+          path: .qa-evidence/
+          if-no-files-found: ignore
+
+  browser-qa:
+    name: Cross-browser and WCAG smoke (3 engines / 5 widths)
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install pinned frontend, accessibility checks and browsers
+        run: |
+          npm ci --no-audit --no-fund
+          python -m pip install playwright==1.65.2
+          python -m playwright install --with-deps chromium firefox webkit
+
+      - name: Build isolated hosted frontend with synthetic PUBLIC auth values
+        # No customer Supabase account or secret credentials. Browser coverage
+        # is limited to unauthenticated views; database/API integration is
+        # tested separately against disposable local PostgreSQL.
+        env:
+          VITE_SUPABASE_URL: https://phase5-qa.invalid
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_phase5_browser_qa_only
+        run: npm run build:bolt
+
+      - name: Check real browsers, five viewports, keyboard forms and WCAG A/AA
+        run: >
+          python packaging/qa/phase5_cross_browser.py
+          --folder dist
+          --axe node_modules/axe-core/axe.min.js
+          --output .qa-evidence/browser.json
+          --local-only --browsers chromium firefox webkit
+          --require-sign-in-form
+
+      - name: Upload browser and accessibility evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cross-browser-wcag-evidence
+          path: .qa-evidence/
+          if-no-files-found: ignore
+
+  media-e2e:
+    name: Genuine talking-head media pipeline (speech + face + captions)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install FFmpeg with subtitle and face-processing prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          filters="$(ffmpeg -hide_banner -filters 2>/dev/null || true)"
+          # Regex on a shell variable avoids SIGPIPE / pipefail false negatives.
+          [[ "$filters" =~ [[:space:]]ass[[:space:]] ]]
+
+      - name: Install full desktop media pipeline and test tools
+        run: |
+          uv venv --python 3.11
+          uv pip install -e ".[dev]"
+
+      - name: Download and verify genuine short spoken interview fixture
+        # Real recorded footage with speaking face, not generated color bars
+        # or mock transcript. SHA-256 pin prevents a changed upstream file
+        # from silently changing the acceptance baseline.
+        run: |
+          mkdir -p .qa-evidence
+          curl --fail --location --silent --show-error --retry 3 \
+            --connect-timeout 15 --max-time 180 \
+            "https://raw.githubusercontent.com/az9713/chatgpt-video-edit/main/sample-videos/burnie-burns-talking-head-improved.mp4" \
+            -o .qa-evidence/genuine-talkinghead.mp4
+          echo "f15edccb2f164819ad8d670143dbeaa64af49005d27e51f0df8a6b3fa5e6e256  .qa-evidence/genuine-talkinghead.mp4" | sha256sum --check
+          ffprobe -v error -show_entries format=duration -of csv=p=0 .qa-evidence/genuine-talkinghead.mp4
+
+      - name: Transcribe actual speech, detect face, export clips and verify resume
+        env:
+          AUTOCLIP_E2E_MEDIA: .qa-evidence/genuine-talkinghead.mp4
+        run: |
+          uv run --no-sync pytest -m e2e --tb=short -q \
+            --junitxml=.qa-evidence/full-media-e2e-junit.xml
+
+      - name: Upload real-media E2E verification evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: genuine-talking-head-e2e
+          path: .qa-evidence/*junit.xml
+          if-no-files-found: ignore
+
   docker:
     name: Docker image
     runs-on: ubuntu-latest

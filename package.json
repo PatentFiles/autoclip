@@ -15,5 +15,8 @@
     "typecheck": "npm run typecheck --workspace autoclip-frontend",
     "dev:cloud": "npm --workspace autoclip-frontend run dev -- --mode cloud --host 0.0.0.0",
     "build:cloud": "npm --workspace autoclip-frontend run build:cloud"
+  },
+  "devDependencies": {
+    "axe-core": "4.14.1"
   }
 }

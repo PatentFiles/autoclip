@@ -191,7 +191,6 @@ try:
                 ("/new?mode=podcast", "Podcast sessions"),
                 ("/new?mode=music", "Plan a music video"),
                 ("/new?mode=video", "Recreate a scene"),
-                ("/new?mode=thumbnail", "Create a thumbnail"),
                 ("/library?view=duplicates", "Scan vault"),
             ]:
                 visit(path, expected)
@@ -222,7 +221,7 @@ try:
                     )
                     assert len(distances) == 2 and min(distances) >= 16, distances
             print(
-                "PASS: fifteen routes fit at",
+                "PASS: fourteen routes fit at",
                 width,
                 "px; real thumbnails and queue section gaps verified.",
             )
@@ -243,8 +242,11 @@ try:
         )
         evaluate("document.getElementById('mode-video').click()")
         wait("document.body.innerText.includes('Recreate a scene')")
-        evaluate("document.getElementById('mode-thumbnail').click()")
-        wait("document.body.innerText.includes('Create a thumbnail')")
+        # Dedicated Thumbnail mode was intentionally removed. Thumbnails now
+        # belong to clips, podcasts, scenes and music video projects.
+        assert evaluate("!document.getElementById('mode-thumbnail')")
+        visit("/new?mode=thumbnail", "New project")
+        wait("document.getElementById('mode-clips')?.getAttribute('aria-selected')==='true'")
         assert evaluate("document.querySelectorAll('[role=tabpanel]:not([hidden])').length") == 1
         visit("/rewards", "Show launch")
         evaluate(button("Manage applications") + ".click()")
