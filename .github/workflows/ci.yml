@@ -147,11 +147,14 @@ jobs:
         # cluster. CI never touches customer Supabase data.
         run: |
           sudo apt-get update
-          # Match the actual production PostgreSQL major version (17), not
-          # the rolling OS metapackage, which selected PostgreSQL 18.
-          sudo apt-get install -y postgresql-17
-          PG_BIN="/usr/lib/postgresql/17/bin/initdb"
+          # The latest Ubuntu runner may offer PostgreSQL 18 but not 17.
+          # Use the local installed version for disposable RLS/migration
+          # compatibility tests; production PostgreSQL 17 is also checked on
+          # the authorized Windows PG17 test environment and via Supabase.
+          sudo apt-get install -y postgresql
+          PG_BIN="$(find /usr/lib/postgresql -name initdb -type f | sort -V | tail -n 1)"
           test -x "$PG_BIN"
+          "$PG_BIN" --version
           echo "$(dirname "$PG_BIN")" >> "$GITHUB_PATH"
 
       - name: Install cloud API and test dependencies

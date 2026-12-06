@@ -132,3 +132,26 @@ https://github.com/PatentFiles/autoclip/actions/runs/47690728043
 - **macOS backend** had FFmpeg with `ass` properly installed, but a `printf | grep -q` pipeline produced SIGPIPE under GitHub `pipefail`. The workflow now checks the captured FFmpeg filter list using Bash `[[ string =~ regex ]]` without a pipe, preserving strict validation without false failures.
 
 The second run **was not green overall**. Corrections above are source changes awaiting a fresh actual hosted CI run; only that new run can verify Linux startup, the Docker container and macOS completion. The live public Bolt site still serves the older client and has not been deployed in this phase.
+
+Third hosted GitHub CI attempt (commit `be7c5bd`):
+https://github.com/PatentFiles/autoclip/actions/runs/47691796585
+
+- Genuine-media Linux E2E passed, as did the frontend job.
+- Cloud security stopped at package installation because the current
+  `ubuntu-latest` runner used Ubuntu 26.04 (resolute), where the default apt
+  repositories did not offer a `postgresql-17` package. This was a runner
+  packaging failure before any cloud test could execute.
+- Follow-up CI configuration installs the runner's available PostgreSQL
+  metapackage, discovers `initdb` dynamically, prints its version and runs
+  the **disposable** RLS/migration tests. The authorized Windows test host
+  continues to test directly against PostgreSQL 17; the actual Supabase
+  project remains on PostgreSQL 17. The `-k` temporary socket fix is retained.
+- The updated disposable Windows startup test also avoids collecting pipes
+  from `pg_ctl`, because the forked PostgreSQL server inherited them and
+  caused `subprocess.communicate` to wait for the server indefinitely.
+  Focused local regression testing of Docker inputs, database restoration
+  and microphone registration passed **6/6** after that correction.
+
+This third cloud failure does not establish a failure in an actual
+production database, and does not grant evidence of a passing hosted cloud
+security test. A subsequent CI run must confirm it.
