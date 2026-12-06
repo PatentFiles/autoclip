@@ -9,7 +9,8 @@
     "build:preview": "tsc -b && vite build --mode preview --outDir dist",
     "preview": "vite preview",
     "typecheck": "tsc -b --noEmit",
-    "build:cloud": "tsc -b && vite build --mode cloud --outDir dist"
+    "build:cloud": "tsc -b && vite build --mode cloud --outDir dist",
+    "build:bolt": "tsc -b && vite build --mode cloud --outDir ../dist"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.120.0",

@@ -8,7 +8,9 @@
   "scripts": {
     "dev": "npm run dev --workspace autoclip-frontend",
     "dev:host": "npm run dev --workspace autoclip-frontend -- --host 0.0.0.0",
-    "build": "npm run build --workspace autoclip-frontend",
+    "build": "npm run build:desktop && npm run build:bolt",
+    "build:desktop": "npm run build --workspace autoclip-frontend",
+    "build:bolt": "npm run build:bolt --workspace autoclip-frontend",
     "build:preview": "npm run build:preview --workspace autoclip-frontend",
     "typecheck": "npm run typecheck --workspace autoclip-frontend",
     "dev:cloud": "npm --workspace autoclip-frontend run dev -- --mode cloud --host 0.0.0.0",
