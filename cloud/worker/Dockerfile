@@ -1,5 +1,5 @@
 FROM python:3.11-slim-bookworm
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg libgl1 libglib2.0-0 ca-certificates fonts-dejavu-core && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg libgl1 libegl1 libgles2 libglib2.0-0 ca-certificates fonts-dejavu-core && rm -rf /var/lib/apt/lists/*
 WORKDIR /opt/autoclip
 COPY pyproject.toml README.md LICENSE ./
 COPY backend/autoclip ./backend/autoclip

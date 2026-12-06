@@ -20,6 +20,9 @@ COPY package.json package-lock.json ./
 COPY frontend/package.json ./frontend/package.json
 RUN npm ci --no-audit --no-fund
 
+# Hosted pricing UI imports the authoritative catalog directly during TS build.
+# Without this copy Docker fails while local builds appear successful.
+COPY catalog/ ./catalog/
 COPY frontend/ ./frontend/
 RUN npm run build
 
@@ -41,6 +44,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       ffmpeg \
       fonts-liberation \
       libgl1 \
+      libegl1 \
+      libgles2 \
       libglib2.0-0 \
       curl \
     && rm -rf /var/lib/apt/lists/*

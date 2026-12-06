@@ -35,7 +35,7 @@ jobs:
 
       - name: Install ffmpeg (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg libgl1 libegl1 libgles2 libglib2.0-0 libgomp1
 
       - name: Install ffmpeg (macOS)
         if: runner.os == 'macOS'
@@ -180,7 +180,7 @@ jobs:
           uv run --no-sync python -m cloud.operations --check
 
       - name: Run cloud RLS, billing, provider and API security tests
-        run: uv run --no-sync pytest cloud/tests cloud/worker -q
+        run: uv run --no-sync python -m pytest cloud/tests cloud/worker -q
 
       - name: Check ASGI resilience and rate limiting under local load
         run: |
@@ -287,7 +287,9 @@ jobs:
       - name: Install FFmpeg with subtitle and face-processing prerequisites
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg
+          # MediaPipe face tracking dynamically loads libEGL/GLES even on CPU.
+          # Linux headless CI does not include these desktop GPU loader libs.
+          sudo apt-get install -y ffmpeg libgl1 libegl1 libgles2 libglib2.0-0 libgomp1
           filters="$(ffmpeg -hide_banner -filters 2>/dev/null || true)"
           # Regex on a shell variable avoids SIGPIPE / pipefail false negatives.
           [[ "$filters" =~ [[:space:]]ass[[:space:]] ]]

@@ -24,7 +24,7 @@
 | Test | Execution | Status |
 | --- | --- | --- |
 | Desktop full Python suite with real recorded talking-head media | `pytest -q` with `AUTOCLIP_E2E_MEDIA` pointing to verified genuine audio/video | **452 passed, 0 failed, 0 skipped** |
-| Cloud API and worker suite | `pytest cloud/tests cloud/worker -q`, including Phase 7 backend tests | **145 passed, 0 failed, 0 skipped** |
+| Cloud API and worker suite | `pytest cloud/tests cloud/worker -q`, including Phase 7 backend tests | **148 passed, 0 failed, 0 skipped** (includes three CI configuration regressions) |
 | New real PostgreSQL audio upload contract | 1 real WAV/FFprobe + owner auth, private upload ticket/recording, missing object and camera type guards | **2 passed**, included above |
 | Native browser upload flows | Real file choosers, 2 mics + camera, navigation+layout; Chromium 320/390/768/1280, Firefox 320/390, WebKit 320/390 | **8 browser/viewport cases passed** in isolated frontend transport |
 | API-not-configured picker | Native chooser still opens + truthful error/no storage or project upload, Chromium 320 and WebKit 390 | **2 cases passed** |
@@ -89,3 +89,33 @@ python packaging/qa/phase7_mobile_podcast_qa.py --browser webkit --width 390
 ```
 
 **Evidence:** PNG screenshots and browser run logs saved on the authorized desktop in `C:\Users\Brit\Desktop\AutoClip Releases\phase7-mobile\`.
+
+
+## Hosted GitHub Actions findings and follow-up repairs
+
+The first Actions run for the Phase 7 commit was actually observed at
+https://github.com/PatentFiles/autoclip/actions/runs/47690035680.
+
+- **Cross-browser / WCAG QA:** all hosted steps succeeded, including the live
+  browser file chooser, camera/microphone slot interactions, and the missing
+  API URL regression cases, in Playwright browser engines on Linux.
+- **Frontend:** hosted TypeScript/Vite job succeeded.
+- **Cloud security tests:** the runner invoked the `pytest` console script,
+  leaving the repository root off `sys.path` in Linux. Test collection failed
+  with `ModuleNotFoundError: No module named 'cloud'`. Corrected the workflow
+  to use `python -m pytest`, which preserves root import semantics. No
+  application or database behavior was altered to cover up this failure.
+- **Genuine-media E2E:** Linux MediaPipe failed to load `libEGL.so.1` in
+  its headless GitHub runner. Added `libegl1`, `libgles2`, `libgl1`,
+  `libglib2.0-0`, and `libgomp1` to Linux CI prerequisite installation.
+  Added corresponding EGL/GLES loader packages to the desktop Docker image
+  and CPU/GPU worker images so actual face detection has its runtime libraries.
+- **Docker image:** the frontend build stage did not copy the authoritative
+  `catalog/pricing.json` into its build context, causing TypeScript imports
+  to fail while normal checkout builds succeeded. Added the `catalog/` copy
+  to the Docker frontend stage before compiling.
+
+**The first hosted CI workflow did not pass as a whole.** The above
+environment/container corrections require a **new** hosted CI run before the
+Docker and media jobs can be marked green. Linux image availability and remote
+provider deployments have not been validated by local Windows builds.
