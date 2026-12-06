@@ -146,20 +146,18 @@ def decisions(tracks, main, levels, settings):
                 active = idx
                 last_change = i
                 pending = None
-            elif (
-                idx != active
-                and scores[idx, i] > max(0.1, scores[active, i] * 1.3 + 0.04)
-            ):
+            elif idx != active and scores[idx, i] > max(0.1, scores[active, i] * 1.3 + 0.04):
                 if pending != idx:
                     pending, pending_start = idx, i
                 # Sustained contender + a meaningful minimum shot duration.
-                if (i - pending_start + 1 >= window_frames
-                        and i - last_change >= window_frames):
+                if i - pending_start + 1 >= window_frames and i - last_change >= window_frames:
                     active = idx
                     last_change = pending_start
                     # Place the actual cut at the start of the confirmed turn,
                     # not several seconds after the new speaker took the floor.
-                    camera_ids[pending_start:i+1] = [linked[active]["role"]] * (i + 1 - pending_start)
+                    camera_ids[pending_start : i + 1] = [linked[active]["role"]] * (
+                        i + 1 - pending_start
+                    )
                     pending = None
             else:
                 pending = None
@@ -273,10 +271,13 @@ def resolve_recordings(tracks, settings, progress):
 def render(tracks, settings, folder: Path, progress):
     tracks, main, levels = resolve_recordings(tracks, settings, progress)
     progress("Planning camera cuts", 0.29)
-    shots = settings.get('manual_shots') or decisions(tracks, main, levels, settings)
+    shots = settings.get("manual_shots") or decisions(tracks, main, levels, settings)
     by_id = {t["id"]: t for t in tracks}
-    if len(shots) > 4000 or any(cam not in by_id or end <= start or start < 0 or end/FPS > main['duration'] + 0.05 for start,end,cam in shots):
-        raise ValueError('Timeline contains invalid or out-of-range edits.')
+    if len(shots) > 4000 or any(
+        cam not in by_id or end <= start or start < 0 or end / FPS > main["duration"] + 0.05
+        for start, end, cam in shots
+    ):
+        raise ValueError("Timeline contains invalid or out-of-range edits.")
     has_video = bool(main["width"])
     scale = min(1, 1920 / max(1, main["width"], main["height"]))
     w = max(2, int(main["width"] * scale / 2) * 2)
@@ -375,25 +376,29 @@ def render(tracks, settings, folder: Path, progress):
             ]
         )
     _timeline(tracks, shots, mix, settings["title"], folder / "episode.otio")
-    segments=[]
-    output_position=0
-    for first,last,camera in shots:
-        duration=(last-first)/FPS
-        segments.append({'id':f'shot-{len(segments):05d}',
-                         'camera_id':camera,'start':round(output_position,3),
-                         'end':round(output_position+duration,3),
-                         'source_start':round(first/FPS,3)})
-        output_position+=duration
+    segments = []
+    output_position = 0
+    for first, last, camera in shots:
+        duration = (last - first) / FPS
+        segments.append(
+            {
+                "id": f"shot-{len(segments):05d}",
+                "camera_id": camera,
+                "start": round(output_position, 3),
+                "end": round(output_position + duration, 3),
+                "source_start": round(first / FPS, 3),
+            }
+        )
+        output_position += duration
     # Keep tiny owner-scoped waveform previews for the web timeline.
     # 120 RMS bins per source avoid streaming entire multihour media to the browser.
     waveforms = {}
     for track_id, samples in levels.items():
         if len(samples):
-            scale = max(float(np.quantile(samples, .99)), .001)
+            scale = max(float(np.quantile(samples, 0.99)), 0.001)
             bins = np.array_split(samples, min(120, len(samples)))
             waveforms[track_id] = [
-                round(min(1.0, float(np.sqrt(np.mean(part * part))) / scale), 3)
-                for part in bins
+                round(min(1.0, float(np.sqrt(np.mean(part * part))) / scale), 3) for part in bins
             ]
     return {
         "waveforms": waveforms,

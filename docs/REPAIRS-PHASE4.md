@@ -51,7 +51,7 @@ At the repair checkpoint: **106 cloud and worker tests passed**; **428 desktop b
 - Full audio-synchronized music-video generation remains **not implemented** in the hosted API. Music project drafts are preserved, but there is no false "render completed" simulation or credit charge.
 - Other hosted social publishers (Instagram, Facebook, TikTok and others) remain unsupported until authentic provider integrations are built and tested.
 - Provider network operations inside database transactions and shared edge rate limiting remain platform improvements requiring larger architectural changes.
-- The pre-existing repository-wide Ruff lint/format baseline is not yet clean; build and test success is not a substitute for green GitHub CI. Do not disable lint to hide it.
+- The previously failing repository-wide Ruff lint and formatter checks were repaired in a separate, formatting-focused commit; both now pass locally. Verify GitHub Actions completes after the new commits before treating the entire CI matrix as green.
 - Captions/visual polish and actual customer media quality require testing real media in a deployed staging environment.
 
 ## Recommended end-to-end smoke checks after deployment

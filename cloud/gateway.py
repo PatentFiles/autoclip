@@ -77,7 +77,8 @@ def remove_media(path):
     """Delete one owner-validated storage object using the server credential."""
     response = httpx.delete(
         origin() + "/storage/v1/object/autoclip-media/" + quote(path, safe="/"),
-        headers=headers(), timeout=20,
+        headers=headers(),
+        timeout=20,
     )
     if response.status_code not in (200, 204, 404):
         raise RuntimeError("Private media could not be removed.")

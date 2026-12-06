@@ -12,7 +12,10 @@ from urllib.parse import urlsplit
 from . import gateway
 from .core import CAPS
 from .receipts import (
-    InvalidClipReceipt, InvalidMediaReceipt, validated_clip_receipt, validated_studio_receipt,
+    InvalidClipReceipt,
+    InvalidMediaReceipt,
+    validated_clip_receipt,
+    validated_studio_receipt,
 )
 
 HIGGS = "https://api.higgsfield.ai"
@@ -179,31 +182,34 @@ def submit(client, job, key):
         }
         if production:
             value["production"] = production
-        if kind == "runpod-clip" and int(order.get("max_clips",1))>1:
-            count=int(order["max_clips"])
-            if not 1<=count<=20:
+        if kind == "runpod-clip" and int(order.get("max_clips", 1)) > 1:
+            count = int(order["max_clips"])
+            if not 1 <= count <= 20:
                 raise Rejected("Too many clip outputs requested.")
-            value["max_clips"]=count
-            value["clip_outputs"]=[
-                {"path":f"{job['user_id']}/outputs/{job['id']}-{i}.mp4",
-                 "upload_url":gateway.signed(
-                     f"{job['user_id']}/outputs/{job['id']}-{i}.mp4",upload=True
-                 )[0]}
-                for i in range(2,count+1)
+            value["max_clips"] = count
+            value["clip_outputs"] = [
+                {
+                    "path": f"{job['user_id']}/outputs/{job['id']}-{i}.mp4",
+                    "upload_url": gateway.signed(
+                        f"{job['user_id']}/outputs/{job['id']}-{i}.mp4", upload=True
+                    )[0],
+                }
+                for i in range(2, count + 1)
             ]
-        if kind == 'runpod-podcast' and order.get('studio'):
-            studio=order['studio']
-            value['operation']='podcast-session'
-            value['studio_settings']=studio['settings']
-            value['studio_timeline']=studio.get('timeline')
-            value['studio_recordings']=[
-                {**r,'source_url':gateway.signed(r['path'],ttl=2*3600)[0]}
-                for r in studio['recordings']
+        if kind == "runpod-podcast" and order.get("studio"):
+            studio = order["studio"]
+            value["operation"] = "podcast-session"
+            value["studio_settings"] = studio["settings"]
+            value["studio_timeline"] = studio.get("timeline")
+            value["studio_recordings"] = [
+                {**r, "source_url": gateway.signed(r["path"], ttl=2 * 3600)[0]}
+                for r in studio["recordings"]
             ]
-            if studio.get('production'):
+            if studio.get("production"):
                 from .production import worker_manifest
-                value['production']=worker_manifest(studio['production'], gateway.signed)
-            value.pop('source_url',None)
+
+                value["production"] = worker_manifest(studio["production"], gateway.signed)
+            value.pop("source_url", None)
         if kind in ("runpod-video", "runpod-scene"):
             value.update(
                 operation="generate-video" if kind == "runpod-video" else "animate-scene",
@@ -449,13 +455,14 @@ def poll(client, job, key):
                 sec = float(result["source_seconds"])
                 if not math.isfinite(sec) or sec <= 0:
                     raise ValueError("Invalid worker source duration")
-                if sec > float(job["payload"]["seconds"]) + .1:
+                if sec > float(job["payload"]["seconds"]) + 0.1:
                     raise Rejected("Measured source duration exceeds the reserved maximum.")
                 verified["source_seconds"] = sec
             if kind in ("runpod-video", "runpod-scene") and "duration" in result:
                 duration = float(result["duration"])
                 if (
-                    not math.isfinite(duration) or duration <= 0
+                    not math.isfinite(duration)
+                    or duration <= 0
                     or duration > float(job["payload"]["seconds"]) + 1
                 ):
                     raise Rejected("The generated video duration did not match the job.")
@@ -473,9 +480,11 @@ def poll(client, job, key):
                 # edit decisions. Never charge for a bare output path that
                 # cannot initialize the promised editor or downstream clips.
                 try:
-                    verified.update(validated_studio_receipt(
-                        result, job["payload"]["studio"], int(job["payload"]["seconds"])
-                    ))
+                    verified.update(
+                        validated_studio_receipt(
+                            result, job["payload"]["studio"], int(job["payload"]["seconds"])
+                        )
+                    )
                 except InvalidMediaReceipt as exc:
                     raise Rejected(
                         "The completed podcast failed media receipt validation."

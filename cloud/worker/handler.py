@@ -106,12 +106,10 @@ def upload_result(target, result, output_path):
     return {"path": output_path}
 
 
-
 def measured_output_duration(file):
     """Probe the actual encoded file; never invent a generation duration."""
     raw = subprocess.check_output(
-        ["ffprobe", "-v", "error", "-show_entries", "format=duration",
-         "-of", "csv=p=0", str(file)],
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(file)],
         timeout=35,
     )
     value = float(raw)
@@ -166,12 +164,14 @@ def process(job, folder):
         raise ValueError("Unexpected output destination.")
     result = folder / "finished.mp4"
     destinations = (
-        clip_destinations(job, owner, uid, (output_path, target))
-        if operation == "clip" else []
+        clip_destinations(job, owner, uid, (output_path, target)) if operation == "clip" else []
     )
     if operation == "podcast-session":
         from studio import render_session
-        return render_session(job,folder,target,output_path,download,storage_url,upload_result)
+
+        return render_session(
+            job, folder, target, output_path, download, storage_url, upload_result
+        )
     if operation in {"generate-video", "animate-scene"}:
         duration = int(job["output_seconds"])
         if (
@@ -185,7 +185,11 @@ def process(job, folder):
 
             generate_text(folder, result, job["prompt"], duration, job["aspect"])
             measured = measured_output_duration(result)
-            return {**upload_result(target, result, output_path), "duration": measured, "kind": "video"}
+            return {
+                **upload_result(target, result, output_path),
+                "duration": measured,
+                "kind": "video",
+            }
     if bool(job.get("source_url")) == bool(job.get("youtube_video_id")):
         raise ValueError("Select exactly one source.")
     if job.get("youtube_video_id"):
@@ -198,7 +202,7 @@ def process(job, folder):
         prefix = "/storage/v1/object/sign/autoclip-media/" + owner + "/"
         if not path.startswith(prefix):
             raise ValueError("Source does not belong to this job's account.")
-        remainder = path[len(prefix):]
+        remainder = path[len(prefix) :]
         if (
             not (remainder.startswith("uploads/") or remainder.startswith("outputs/"))
             or not re.fullmatch(r"(?:uploads|outputs)/[A-Za-z0-9._-]+", remainder)
@@ -323,12 +327,14 @@ def process(job, folder):
                 item = finish(item, branded, job["production"], download)
             path, url = destinations[index]
             upload_result(url, item, path)
-            exported.append({
-                "path": path,
-                "title": str(clip["title"])[:240],
-                "start_seconds": float(clip["start_seconds"]),
-                "end_seconds": float(clip["end_seconds"]),
-            })
+            exported.append(
+                {
+                    "path": path,
+                    "title": str(clip["title"])[:240],
+                    "start_seconds": float(clip["start_seconds"]),
+                    "end_seconds": float(clip["end_seconds"]),
+                }
+            )
         return {
             "path": output_path,
             "source_seconds": seconds,
@@ -353,7 +359,7 @@ def process(job, folder):
 def render_clip(source, destination, job, ranges):
     import asyncio
 
-    from autoclip import config, db, paths
+    from autoclip import config, db
     from autoclip.db import store
     from autoclip.db.models import Job, new_id
     from autoclip.pipeline import ingest, runner, sponsorship
@@ -394,12 +400,14 @@ def render_clip(source, destination, job, ranges):
         versions = store.list_exports(clip.id)
         if len(versions) != 1 or not Path(versions[0].path).is_file():
             raise ValueError("An eligible highlight was not fully exported.")
-        exported.append({
-            "file": Path(versions[0].path),
-            "title": clip.title or f"Highlight {clip.rank}",
-            "start_seconds": clip.start_s,
-            "end_seconds": clip.end_s,
-        })
+        exported.append(
+            {
+                "file": Path(versions[0].path),
+                "title": clip.title or f"Highlight {clip.rank}",
+                "start_seconds": clip.start_s,
+                "end_seconds": clip.end_s,
+            }
+        )
     return exported
 
 

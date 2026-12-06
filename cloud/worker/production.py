@@ -29,6 +29,7 @@ def finish(body, folder, selection, download):
         item = selection[kind]
         if kind == "music" and item.get("builtin_id"):
             from music import worker_file
+
             assets[kind] = worker_file(item["builtin_id"])
             continue
         max_bytes = (256 if kind == "music" else 128) * 1024**2

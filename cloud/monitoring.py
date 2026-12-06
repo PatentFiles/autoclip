@@ -3,6 +3,7 @@
 Scan uses the public YouTube Data API, not a customer's YouTube OAuth token.
 Only the backend can write discovered video IDs, poll timestamps and alerts.
 """
+
 import logging
 import os
 import re
@@ -27,7 +28,8 @@ def api_get(client, path, params):
     try:
         response = client.get(
             "https://www.googleapis.com/youtube/v3/" + path,
-            params={**params, "key": key}, timeout=15,
+            params={**params, "key": key},
+            timeout=15,
         )
         response.raise_for_status()
         return response.json()
@@ -46,9 +48,15 @@ def lookup(client, handle):
         params = {"forHandle": handle}
     else:
         raise HTTPException(422, "Enter a YouTube channel ID or @handle.")
-    data = api_get(client, "channels", {
-        **params, "part": "contentDetails", "maxResults": 1,
-    })
+    data = api_get(
+        client,
+        "channels",
+        {
+            **params,
+            "part": "contentDetails",
+            "maxResults": 1,
+        },
+    )
     items = data.get("items", [])
     if not items:
         raise HTTPException(404, "YouTube channel not found. Check the handle or channel ID.")
@@ -57,19 +65,29 @@ def lookup(client, handle):
 
 
 def latest(client, playlist):
-    data = api_get(client, "playlistItems", {
-        "playlistId": playlist, "part": "snippet,contentDetails", "maxResults": 15,
-    })
+    data = api_get(
+        client,
+        "playlistItems",
+        {
+            "playlistId": playlist,
+            "part": "snippet,contentDetails",
+            "maxResults": 15,
+        },
+    )
     result = []
     for item in data.get("items", []):
-        video_id = item.get("contentDetails", {}).get("videoId") or item.get("snippet", {}).get("resourceId", {}).get("videoId")
+        video_id = item.get("contentDetails", {}).get("videoId") or item.get("snippet", {}).get(
+            "resourceId", {}
+        ).get("videoId")
         if video_id and VIDEO.fullmatch(video_id):
-            result.append({
-                "id": video_id,
-                "title": item.get("snippet", {}).get("title", "New video")[:250],
-                "published_at": item.get("contentDetails", {}).get("videoPublishedAt")
+            result.append(
+                {
+                    "id": video_id,
+                    "title": item.get("snippet", {}).get("title", "New video")[:250],
+                    "published_at": item.get("contentDetails", {}).get("videoPublishedAt")
                     or item.get("snippet", {}).get("publishedAt"),
-            })
+                }
+            )
     return result
 
 
@@ -109,7 +127,8 @@ def scan(uid: UUID, channel_row: UUID):
                 unseen.append(item)
             # If the previous ID fell off the 15-item window, do not alert
             # on the whole history: use actual publish time as an additional gate.
-            from datetime import UTC, datetime
+            from datetime import datetime
+
             checked_at = row["last_checked_at"]
             for item in reversed(unseen):
                 published = item.get("published_at")
@@ -132,8 +151,13 @@ def scan(uid: UUID, channel_row: UUID):
             "update public.autoclip_channels set channel_id=%s,"
             "last_video_id=coalesce(%s,last_video_id),last_video_published_at=%s,"
             "last_checked_at=now(),last_error=null where id=%s and user_id=%s",
-            (resolved_id, newest["id"] if newest else None,
-             newest.get("published_at") if newest else None, channel_row, uid),
+            (
+                resolved_id,
+                newest["id"] if newest else None,
+                newest.get("published_at") if newest else None,
+                channel_row,
+                uid,
+            ),
         )
         return {"checked": True, "discovered": discovered, "channel_id": resolved_id}
 

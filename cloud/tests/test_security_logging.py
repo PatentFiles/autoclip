@@ -1,4 +1,5 @@
 """Provider exceptions never leak signed storage/YouTube session URLs into logs."""
+
 from __future__ import annotations
 
 import logging

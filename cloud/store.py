@@ -12,8 +12,8 @@ from fastapi import HTTPException
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from .core import CAPS, live_tier, production_surcharge, quote
 from . import pricing
+from .core import CAPS, live_tier, production_surcharge, quote
 
 
 def connection():
@@ -88,13 +88,16 @@ def reserve(db, uid, order, enabled):
     if order.source_path:
         # A completed, owner-scoped export can be passed straight into the
         # clipping worker; copying multi-GB podcasts to another bucket is wasteful.
-        uploads=order.source_path.startswith(str(uid)+"/uploads/")
-        exports=order.source_path.startswith(str(uid)+"/outputs/")
-        exported=exports and db.execute(
-            "select 1 from public.autoclip_exports where user_id=%s and storage_path=%s",
-            (uid,order.source_path),
-        ).fetchone()
-        exists=db.execute(
+        uploads = order.source_path.startswith(str(uid) + "/uploads/")
+        exports = order.source_path.startswith(str(uid) + "/outputs/")
+        exported = (
+            exports
+            and db.execute(
+                "select 1 from public.autoclip_exports where user_id=%s and storage_path=%s",
+                (uid, order.source_path),
+            ).fetchone()
+        )
+        exists = db.execute(
             "select name from storage.objects where bucket_id='autoclip-media' and name=%s",
             (order.source_path,),
         ).fetchone()
@@ -127,10 +130,8 @@ def reserve(db, uid, order, enabled):
     amount = quote(order, data.get("production"))
     if order.funding == "company" and order.capability in ("runpod-clip", "runpod-podcast"):
         data["_mix_surcharge"] = production_surcharge(order, data.get("production"))
-        data["_clip_surcharge"] = (order.max_clips-1 if order.capability=="runpod-clip" else 0)
-        data["_rate_per_minute"] = str(
-            pricing.rate(order.capability)
-        )
+        data["_clip_surcharge"] = order.max_clips - 1 if order.capability == "runpod-clip" else 0
+        data["_rate_per_minute"] = str(pricing.rate(order.capability))
     if order.max_credits is not None and amount > order.max_credits:
         raise HTTPException(409, "The estimate changed. Review a fresh quote.")
     if row["credits_available"] < amount:
@@ -168,33 +169,26 @@ def settle(db, jid, success, *, result=None, error=None):
             raise ValueError("Invalid measured source duration")
         rate = Decimal(row["payload"]["_rate_per_minute"])
         requested = int(row["payload"].get("max_clips", 1))
-        actual = (
-            result.get("clip_count", 1)
-            if row["capability"] == "runpod-clip" else 1
-        )
+        actual = result.get("clip_count", 1) if row["capability"] == "runpod-clip" else 1
         if (
-            isinstance(actual, bool) or not isinstance(actual, int)
+            isinstance(actual, bool)
+            or not isinstance(actual, int)
             or not 1 <= actual <= requested
-            or (row["capability"] == "runpod-clip" and requested > 1
-                and "clip_count" not in result)
+            or (row["capability"] == "runpod-clip" and requested > 1 and "clip_count" not in result)
         ):
             raise ValueError("Invalid actual highlight count for billing.")
         # The user approved a maximum. Release unused candidate and
         # per-clip production surcharges when fewer highlights are possible.
         clip_surcharge = (
-            actual - 1 if row["capability"] == "runpod-clip"
+            actual - 1
+            if row["capability"] == "runpod-clip"
             else int(row["payload"].get("_clip_surcharge", 0))
         )
-        mix = math.ceil(
-            int(row["payload"].get("_mix_surcharge", 0)) * actual / requested
-        )
-        studio = math.ceil(
-            int(row["payload"].get("_studio_surcharge", 0)) * actual / requested
-        )
+        mix = math.ceil(int(row["payload"].get("_mix_surcharge", 0)) * actual / requested)
+        studio = math.ceil(int(row["payload"].get("_studio_surcharge", 0)) * actual / requested)
         charge = min(
             reserved,
-            math.ceil(rate * math.ceil(seconds / 60))
-            + mix + clip_surcharge + studio,
+            math.ceil(rate * math.ceil(seconds / 60)) + mix + clip_surcharge + studio,
         )
     balance_change(db, row["user_id"], reserved - charge)
     db.execute(
@@ -218,6 +212,7 @@ def settle(db, jid, success, *, result=None, error=None):
     # Projects, long-form exports, and first-pass edit timelines are updated
     # only from a trusted, settled worker result in the same transaction.
     from .studio import finalize_project
+
     finalize_project(db, jid, success, result)
     return settled
 
@@ -336,6 +331,8 @@ def storage_capacity(db, uid, tier, new_bytes):
         (uid,),
     ).fetchone()["n"]
     gib = 2**30
-    limit = int(os.getenv(tier.upper() + "_STORAGE_GIB", str(pricing.plan(tier)["storage_gib"]))) * gib
+    limit = (
+        int(os.getenv(tier.upper() + "_STORAGE_GIB", str(pricing.plan(tier)["storage_gib"]))) * gib
+    )
     if used + (tickets + active) * gib + new_bytes > limit:
         raise HTTPException(409, "Storage allowance reached.")

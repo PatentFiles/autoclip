@@ -1,4 +1,5 @@
 """Regression tests for website security gates, API routes and cloud unit economics."""
+
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient

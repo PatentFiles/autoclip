@@ -157,13 +157,19 @@ def validated_clip_receipt(job: dict, result: dict) -> dict:
     if not isinstance(output, list):
         raise InvalidClipReceipt("The worker did not return highlight metadata.")
     delivered = result.get("clip_count")
-    if (isinstance(delivered, bool) or not isinstance(delivered, int)
-            or delivered != len(output) or not 1 <= delivered <= count):
+    if (
+        isinstance(delivered, bool)
+        or not isinstance(delivered, int)
+        or delivered != len(output)
+        or not 1 <= delivered <= count
+    ):
         raise InvalidClipReceipt("Incorrect delivered highlight count.")
 
     source_seconds = finite(
-        result.get("source_seconds"), "clip source duration", .001,
-        float(request.get("seconds", 0)) + .1,
+        result.get("source_seconds"),
+        "clip source duration",
+        0.001,
+        float(request.get("seconds", 0)) + 0.1,
     )
     user_id, job_id = str(job["user_id"]), str(job["id"])
     clips = []
@@ -171,21 +177,27 @@ def validated_clip_receipt(job: dict, result: dict) -> dict:
         if not isinstance(item, dict):
             raise InvalidClipReceipt("Invalid highlight metadata.")
         expected = (
-            f"{user_id}/outputs/{job_id}.mp4" if index == 1 else
-            f"{user_id}/outputs/{job_id}-{index}.mp4"
+            f"{user_id}/outputs/{job_id}.mp4"
+            if index == 1
+            else f"{user_id}/outputs/{job_id}-{index}.mp4"
         )
         if item.get("path") != expected:
             raise InvalidClipReceipt("Highlight path belongs to a different output slot.")
         name = item.get("title")
-        if (not isinstance(name, str) or not 1 <= len(name.strip()) <= 240
-                or any(ord(c) < 32 and c not in "\t" for c in name)):
+        if (
+            not isinstance(name, str)
+            or not 1 <= len(name.strip()) <= 240
+            or any(ord(c) < 32 and c not in "\t" for c in name)
+        ):
             raise InvalidClipReceipt("Invalid highlight title.")
         start = finite(item.get("start_seconds"), "highlight start", 0, source_seconds)
-        end = finite(item.get("end_seconds"), "highlight end", start + .001, source_seconds + .1)
-        clips.append({
-            "path": expected,
-            "title": name.strip(),
-            "start_seconds": start,
-            "end_seconds": end,
-        })
+        end = finite(item.get("end_seconds"), "highlight end", start + 0.001, source_seconds + 0.1)
+        clips.append(
+            {
+                "path": expected,
+                "title": name.strip(),
+                "start_seconds": start,
+                "end_seconds": end,
+            }
+        )
     return {"clip_count": delivered, "clips": clips}

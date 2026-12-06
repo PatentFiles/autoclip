@@ -3,19 +3,19 @@
 Uploads are always PRIVATE by default. After a possible submission failure,
 the job is put in manual review rather than automatically posting a duplicate.
 """
+
 import logging
-import os
 import re
 import subprocess
-from pathlib import PurePosixPath
 from datetime import UTC, datetime, timedelta
+from pathlib import PurePosixPath
 from uuid import UUID
 
 import httpx
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
-from . import gateway, integrations, store, pricing
+from . import gateway, integrations, pricing, store
 from .core import live_tier
 
 log = logging.getLogger("autoclip.publisher")
@@ -54,7 +54,8 @@ def schedule(uid: UUID, req: PublishRequest):
         file = db.execute(
             "select e.id,e.project_id,e.storage_path,p.title from public.autoclip_exports e "
             "join public.autoclip_projects p on p.id=e.project_id and p.user_id=e.user_id "
-            "where e.id=%s and e.user_id=%s", (req.export_id, uid),
+            "where e.id=%s and e.user_id=%s",
+            (req.export_id, uid),
         ).fetchone()
         if not file or not file["storage_path"]:
             raise HTTPException(404, "Export is not ready for publishing.")
@@ -82,8 +83,15 @@ def schedule(uid: UUID, req: PublishRequest):
             "thumbnail_path,thumbnail_status)"
             " values(%s,%s,'youtube','scheduled',%s,%s,%s,%s,%s)"
             " returning id",
-            (uid, req.export_id, when, req.description, req.privacy,
-             cover_path, 'pending' if cover_path else 'not_requested'),
+            (
+                uid,
+                req.export_id,
+                when,
+                req.description,
+                req.privacy,
+                cover_path,
+                "pending" if cover_path else "not_requested",
+            ),
         ).fetchone()
     return {"id": inserted["id"], "status": "scheduled"}
 
@@ -120,7 +128,7 @@ def reconcile_stale(limit: int = 20) -> int:
     if not 1 <= limit <= 100:
         raise ValueError("Unsupported publisher recovery batch size.")
     with store.connection() as db:
-        rows=db.execute(
+        rows = db.execute(
             "select id from public.autoclip_upload_queue "
             "where status='publishing' and claimed_at<now()-interval '4 hours' "
             "order by claimed_at limit %s for update skip locked",
@@ -128,10 +136,12 @@ def reconcile_stale(limit: int = 20) -> int:
         ).fetchall()
         for row in rows:
             db.execute(
-                "update public.autoclip_upload_queue set status='review',"
-                "last_error=%s where id=%s",
-                ("This upload was interrupted. Check YouTube Studio for an already "
-                 "published video before retrying manually.",row["id"]),
+                "update public.autoclip_upload_queue set status='review',last_error=%s where id=%s",
+                (
+                    "This upload was interrupted. Check YouTube Studio for an already "
+                    "published video before retrying manually.",
+                    row["id"],
+                ),
             )
     return len(rows)
 
@@ -143,8 +153,13 @@ def youtube_upload(job):
         raise HTTPException(403, "Invalid output location.")
     if not source.lower().endswith((".mp4", ".mov", ".webm")):
         raise HTTPException(422, "Only MP4, MOV and WebM video exports can be published.")
-    mime = ("video/mp4" if source.lower().endswith(".mp4") else
-            "video/quicktime" if source.lower().endswith(".mov") else "video/webm")
+    mime = (
+        "video/mp4"
+        if source.lower().endswith(".mp4")
+        else "video/quicktime"
+        if source.lower().endswith(".mov")
+        else "video/webm"
+    )
     with store.connection() as db:
         obj = db.execute(
             "select metadata from storage.objects where bucket_id='autoclip-media' and name=%s",
@@ -168,17 +183,27 @@ def youtube_upload(job):
                 "X-Upload-Content-Length": str(size),
             },
             json={
-                "snippet": {"title": job["title"][:100], "description": (job["caption"] or "")[:4900]},
-                "status": {"privacyStatus": job.get("privacy") or "private", "selfDeclaredMadeForKids": False},
+                "snippet": {
+                    "title": job["title"][:100],
+                    "description": (job["caption"] or "")[:4900],
+                },
+                "status": {
+                    "privacyStatus": job.get("privacy") or "private",
+                    "selfDeclaredMadeForKids": False,
+                },
             },
         )
         if not initiation.is_success:
             raise HTTPException(502, "YouTube did not accept the upload request.")
         upload_url = initiation.headers.get("Location", "")
         from urllib.parse import urlparse
+
         parsed = urlparse(upload_url)
         if parsed.scheme != "https" or parsed.hostname not in (
-            "www.googleapis.com", "upload.googleapis.com", "upload.youtube.com"):
+            "www.googleapis.com",
+            "upload.googleapis.com",
+            "upload.youtube.com",
+        ):
             raise HTTPException(502, "YouTube returned an unexpected upload destination.")
         # Start of a potentially accepted upload. Never automatically retry after here.
         result = None
@@ -210,11 +235,15 @@ def youtube_upload(job):
 
 def upload_chunk(http, url, payload, start, total):
     end = start + len(payload) - 1
-    answer = http.put(url, content=payload, headers={
-        "Content-Type": "application/octet-stream",
-        "Content-Length": str(len(payload)),
-        "Content-Range": f"bytes {start}-{end}/{total}",
-    })
+    answer = http.put(
+        url,
+        content=payload,
+        headers={
+            "Content-Type": "application/octet-stream",
+            "Content-Length": str(len(payload)),
+            "Content-Range": f"bytes {start}-{end}/{total}",
+        },
+    )
     if end + 1 < total:
         if answer.status_code != 308:
             raise RuntimeError("YouTube did not confirm a partial upload.")
@@ -238,7 +267,7 @@ def set_youtube_thumbnail(uid, path, video_url):
     if not path or not path.startswith(str(uid) + "/"):
         raise ValueError("Thumbnail path not owned by the publisher.")
     ext = PurePosixPath(path).suffix.lower()
-    if ext not in ('.jpg', '.jpeg', '.png', '.webp'):
+    if ext not in (".jpg", ".jpeg", ".png", ".webp"):
         raise ValueError("Unsupported custom thumbnail format.")
     with store.connection() as db:
         obj = db.execute(
@@ -256,26 +285,44 @@ def set_youtube_thumbnail(uid, path, video_url):
         blob = image_response.content
         if len(blob) != size:
             raise ValueError("The thumbnail changed since it was saved.")
-        if ext == '.webp':
+        if ext == ".webp":
             converted = subprocess.run(
-                ['ffmpeg', '-nostdin', '-hide_banner', '-loglevel', 'error',
-                 '-f', 'image2pipe', '-i', 'pipe:0', '-frames:v', '1',
-                 '-f', 'image2pipe', '-vcodec', 'mjpeg', 'pipe:1'],
-                input=blob, capture_output=True, timeout=30, check=True,
+                [
+                    "ffmpeg",
+                    "-nostdin",
+                    "-hide_banner",
+                    "-loglevel",
+                    "error",
+                    "-f",
+                    "image2pipe",
+                    "-i",
+                    "pipe:0",
+                    "-frames:v",
+                    "1",
+                    "-f",
+                    "image2pipe",
+                    "-vcodec",
+                    "mjpeg",
+                    "pipe:1",
+                ],
+                input=blob,
+                capture_output=True,
+                timeout=30,
+                check=True,
             )
-            blob, mime = converted.stdout, 'image/jpeg'
+            blob, mime = converted.stdout, "image/jpeg"
         else:
-            mime = 'image/png' if ext == '.png' else 'image/jpeg'
+            mime = "image/png" if ext == ".png" else "image/jpeg"
         if not 4 <= len(blob) <= 2 * 1024 * 1024:
             raise ValueError("Thumbnail conversion exceeds the upload size limit.")
         answer = http.post(
-            'https://youtube.googleapis.com/upload/youtube/v3/thumbnails/set',
-            params={'videoId': video_id, 'uploadType': 'media'},
-            headers={'Authorization': 'Bearer ' + token, 'Content-Type': mime},
+            "https://youtube.googleapis.com/upload/youtube/v3/thumbnails/set",
+            params={"videoId": video_id, "uploadType": "media"},
+            headers={"Authorization": "Bearer " + token, "Content-Type": mime},
             content=blob,
         )
         if not answer.is_success:
-            raise RuntimeError('YouTube did not accept the custom thumbnail.')
+            raise RuntimeError("YouTube did not accept the custom thumbnail.")
 
 
 def run_once():
@@ -285,20 +332,24 @@ def run_once():
     job_id = job["id"]
     try:
         url = youtube_upload(job)
-        thumbnail_status = 'not_requested'
+        thumbnail_status = "not_requested"
         thumbnail_error = None
-        if job.get('thumbnail_path'):
-            thumbnail_status = 'pending'
+        if job.get("thumbnail_path"):
+            thumbnail_status = "pending"
             try:
-                set_youtube_thumbnail(job['user_id'], job['thumbnail_path'], url)
-                thumbnail_status = 'applied'
+                set_youtube_thumbnail(job["user_id"], job["thumbnail_path"], url)
+                thumbnail_status = "applied"
             except Exception as exc:
                 # Video already exists! Preserve its published status and URL,
                 # surface a manual thumbnail fix instead of retrying the video.
-                log.warning('Custom thumbnail not applied to video %s (%s)', job_id, type(exc).__name__)
-                thumbnail_status = 'failed'
-                thumbnail_error = ('Video published successfully, but YouTube did not apply '
-                                   'the custom thumbnail. Set it manually in YouTube Studio.')
+                log.warning(
+                    "Custom thumbnail not applied to video %s (%s)", job_id, type(exc).__name__
+                )
+                thumbnail_status = "failed"
+                thumbnail_error = (
+                    "Video published successfully, but YouTube did not apply "
+                    "the custom thumbnail. Set it manually in YouTube Studio."
+                )
         with store.connection() as db:
             db.execute(
                 "update public.autoclip_upload_queue set status='published',"
@@ -310,11 +361,15 @@ def run_once():
     except Exception as exc:
         # A rejected preflight is safe to label failed; any network interruption
         # after an upload attempt is ambiguous and must not trigger retry.
-        log.warning("Upload requires manual verification for queue item %s (%s)", job_id, type(exc).__name__)
+        log.warning(
+            "Upload requires manual verification for queue item %s (%s)", job_id, type(exc).__name__
+        )
         with store.connection() as db:
             db.execute(
-                "update public.autoclip_upload_queue set status='review',"
-                "last_error=%s where id=%s",
-                ("Check YouTube Studio before retrying. Upload status could not be verified.", job_id),
+                "update public.autoclip_upload_queue set status='review',last_error=%s where id=%s",
+                (
+                    "Check YouTube Studio before retrying. Upload status could not be verified.",
+                    job_id,
+                ),
             )
     return True

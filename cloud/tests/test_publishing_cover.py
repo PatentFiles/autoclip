@@ -1,6 +1,7 @@
 """Publishing must preserve a successful YouTube video when optional cover fails."""
-from uuid import uuid4
+
 from unittest.mock import Mock
+from uuid import uuid4
 
 import pytest
 
@@ -26,13 +27,19 @@ class FakeConnection:
         return False
 
 
-@pytest.mark.parametrize("with_cover,thumbnail_error,expected", [
-    (True, False, "applied"),
-    (True, True, "failed"),
-    (False, False, "not_requested"),
-])
+@pytest.mark.parametrize(
+    "with_cover,thumbnail_error,expected",
+    [
+        (True, False, "applied"),
+        (True, True, "failed"),
+        (False, False, "not_requested"),
+    ],
+)
 def test_published_video_is_not_reuploaded_on_thumbnail_issue(
-    monkeypatch, with_cover, thumbnail_error, expected,
+    monkeypatch,
+    with_cover,
+    thumbnail_error,
+    expected,
 ):
     db = FakeDB()
     user = uuid4()
@@ -42,7 +49,9 @@ def test_published_video_is_not_reuploaded_on_thumbnail_issue(
         "thumbnail_path": f"{user}/uploads/{uuid4()}.png" if with_cover else None,
     }
     uploads = Mock(return_value="https://www.youtube.com/watch?v=dQw4w9WgXcQ")
-    apply_cover = Mock(side_effect=RuntimeError("YouTube thumbnail rejected") if thumbnail_error else None)
+    apply_cover = Mock(
+        side_effect=RuntimeError("YouTube thumbnail rejected") if thumbnail_error else None
+    )
     monkeypatch.setattr(publishing, "claim", lambda: job)
     monkeypatch.setattr(publishing, "youtube_upload", uploads)
     monkeypatch.setattr(publishing, "set_youtube_thumbnail", apply_cover)
@@ -64,6 +73,7 @@ def test_youtube_cover_does_not_access_another_users_storage():
     uid = uuid4()
     with pytest.raises(ValueError, match="not owned"):
         publishing.set_youtube_thumbnail(
-            uid, f"{uuid4()}/uploads/{uuid4()}.png",
+            uid,
+            f"{uuid4()}/uploads/{uuid4()}.png",
             "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
         )

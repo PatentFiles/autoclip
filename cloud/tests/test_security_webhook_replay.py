@@ -3,6 +3,7 @@
 These use a freshly provisioned, disposable local PostgreSQL cluster. The
 Stripe signature is synthetic and no external provider calls are made.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -110,17 +111,18 @@ def test_unknown_signed_event_is_recorded_without_credit_mutation(tenants, monke
     # The disposable database is shared across the security suite. Verify
     # that this ignored event creates NO ADDITIONAL credit grants.
     with store.connection() as db:
-        before = db.execute(
-            "select count(*) as n from autoclip_private.grants"
-        ).fetchone()["n"]
+        before = db.execute("select count(*) as n from autoclip_private.grants").fetchone()["n"]
     with TestClient(app) as client:
         response = client.post("/v1/billing/webhook", content=body, headers=headers)
     assert response.status_code == 200
     assert seen(payload["id"]) == 1
     with store.connection() as db:
-        assert db.execute(
-            "select count(*) as n from autoclip_private.grants",
-        ).fetchone()["n"] == before
+        assert (
+            db.execute(
+                "select count(*) as n from autoclip_private.grants",
+            ).fetchone()["n"]
+            == before
+        )
 
 
 def test_webhook_journal_is_not_readable_by_other_accounts(pg, tenants):

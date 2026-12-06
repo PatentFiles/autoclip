@@ -5,6 +5,7 @@ authorizes a payout unless the verified remote Price amount/interval matches
 this catalog. Company-funded jobs remain closed until measured COGS pass the
 per-operation gross-margin gate.
 """
+
 import json
 import os
 from decimal import Decimal, InvalidOperation
@@ -74,8 +75,7 @@ def rate(capability):
 
 
 def effective_rates():
-    return [{**r, "credits_per_unit": float(rate(r["capability"]))}
-            for r in catalog()["rates"]]
+    return [{**r, "credits_per_unit": float(rate(r["capability"]))} for r in catalog()["rates"]]
 
 
 def product_pricing(product_id):
@@ -120,10 +120,15 @@ def cost_guard(capability):
         configured = Decimal(os.getenv("NET_USD_PER_CREDIT", str(hard_floor)))
         value_per_credit = min(hard_floor, configured)
         margin = Decimal(os.getenv("TARGET_GROSS_MARGIN", "0.60"))
-        return bool(measured.is_finite() and measured > 0
-                    and value_per_credit.is_finite() and value_per_credit > 0
-                    and margin.is_finite() and 0 <= margin < 1
-                    and measured <= unit_rate * value_per_credit * (1 - margin))
+        return bool(
+            measured.is_finite()
+            and measured > 0
+            and value_per_credit.is_finite()
+            and value_per_credit > 0
+            and margin.is_finite()
+            and 0 <= margin < 1
+            and measured <= unit_rate * value_per_credit * (1 - margin)
+        )
     except (InvalidOperation, KeyError, ValueError):
         return False
 

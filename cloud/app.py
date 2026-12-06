@@ -14,7 +14,18 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, SecretStr
 
-from . import billing, gateway, store, integrations, monitoring, referrals, publishing, pricing, studio, thumbnails
+from . import (
+    billing,
+    gateway,
+    integrations,
+    monitoring,
+    pricing,
+    publishing,
+    referrals,
+    store,
+    studio,
+    thumbnails,
+)
 from .core import CAPS, PRODUCTS, SECRET_ENV, Order, envelope, live_tier, quote, rate_configured
 from .production import build_router
 from .security import CloudSecurityMiddleware
@@ -74,7 +85,8 @@ def get_account(uid: UUID = Depends(user)):
         ).fetchall()
         grants = db.execute(
             "select coalesce(sum(credits-reversed),0) as granted_total "
-            "from autoclip_private.grants where user_id=%s", (uid,)
+            "from autoclip_private.grants where user_id=%s",
+            (uid,),
         ).fetchone()
     return {
         "user_id": uid,
@@ -259,7 +271,10 @@ def upload(data: Upload, uid: UUID = Depends(user)):
         ".aac",
         ".flac",
         ".aiff",
-        ".png", ".jpg", ".jpeg", ".webp",
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".webp",
     ):
         raise HTTPException(422, "Unsupported media extension.")
     path = f"{uid}/uploads/{uuid4()}{ext}"

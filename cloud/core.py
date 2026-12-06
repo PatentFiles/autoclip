@@ -5,12 +5,12 @@ import math
 import os
 import secrets
 from dataclasses import dataclass
-from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
 from . import pricing
 
 
@@ -46,7 +46,9 @@ SECRET_ENV = {
     "anthropic": "ANTHROPIC_API_KEY",
     "gemini": "GEMINI_API_KEY",
 }
-PRODUCTS = tuple(p["id"] for p in pricing.plans() + pricing.packs() if p["id"] != "free") + ("topup",)  # Legacy top-up for old webhook receipts
+PRODUCTS = tuple(p["id"] for p in pricing.plans() + pricing.packs() if p["id"] != "free") + (
+    "topup",
+)  # Legacy top-up for old webhook receipts
 
 
 def live_tier(account, now):
@@ -68,7 +70,7 @@ class Order(BaseModel):
     seconds: int = Field(default=5, ge=1, le=7200)
     aspect: Literal["16:9", "9:16", "1:1"] = "16:9"
     production_preset_id: UUID | None = None
-    max_clips: int = Field(default=1,ge=1,le=20)
+    max_clips: int = Field(default=1, ge=1, le=20)
     max_credits: int | None = Field(default=None, ge=0)
     source_path: str | None = Field(default=None, max_length=300)
 
@@ -117,23 +119,27 @@ def production_surcharge(order, production=None):
         or not any(k in production for k in ("intro", "outro", "music"))
     ):
         return 0
-    base=max(0,int(os.getenv("CREDITS_RUNPOD_PRODUCTION") or pricing.catalog()["production_surcharge"]))
-    return base * (order.max_clips if order.capability=="runpod-clip" else 1)
+    base = max(
+        0, int(os.getenv("CREDITS_RUNPOD_PRODUCTION") or pricing.catalog()["production_surcharge"])
+    )
+    return base * (order.max_clips if order.capability == "runpod-clip" else 1)
 
 
 def quote(order, production=None):
     """An operator must set every sell rate from benchmarked cost before company billing works."""
     if order.funding == "byok":
         return 0
-    name = "CREDITS_" + order.capability.upper().replace("-", "_")
     rate = pricing.rate(order.capability)
     if not rate.is_finite() or rate <= 0:
         raise ValueError("Company pricing has not been configured")
     units = order.seconds if CAPS[order.capability].maximum > 1 else 1
     if order.capability in ("runpod-clip", "runpod-podcast"):
         units = math.ceil(units / 60)
-    return (math.ceil(units * rate) + production_surcharge(order,production)
-            + (order.max_clips - 1 if order.capability=="runpod-clip" else 0))
+    return (
+        math.ceil(units * rate)
+        + production_surcharge(order, production)
+        + (order.max_clips - 1 if order.capability == "runpod-clip" else 0)
+    )
 
 
 def envelope(uid, provider, raw=None, blob=None):

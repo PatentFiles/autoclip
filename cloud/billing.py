@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 import httpx
 from fastapi import HTTPException
 
-from . import store, pricing
+from . import pricing, store
 from .core import PRODUCTS
 
 
@@ -19,14 +19,20 @@ def enabled(product):
     # Enterprise always starts with a quote and explicit approval.
     if product.startswith("enterprise_") and os.getenv("ALLOW_ENTERPRISE_SELF_CHECKOUT") != "1":
         return False
-    if not (os.getenv("STRIPE_API_KEY") and os.getenv("STRIPE_WEBHOOK_SECRET")
-            and os.getenv("STRIPE_PRICE_" + product.upper())):
+    if not (
+        os.getenv("STRIPE_API_KEY")
+        and os.getenv("STRIPE_WEBHOOK_SECRET")
+        and os.getenv("STRIPE_PRICE_" + product.upper())
+    ):
         return False
     if product == "topup":
         return int(os.getenv("GRANT_TOPUP") or 0) > 0
     offer = pricing.product(product)
     # The operator cannot configure a grant that contradicts the advertised plan.
-    return bool(offer and int(os.getenv("GRANT_" + product.upper(), str(offer["credits"]))) == offer["credits"])
+    return bool(
+        offer
+        and int(os.getenv("GRANT_" + product.upper(), str(offer["credits"]))) == offer["credits"]
+    )
 
 
 def stripe(method, route, *, data=None, idem=None):
@@ -54,12 +60,14 @@ def checkout(db, uid, product, rid):
         price = stripe("GET", "prices/" + os.environ["STRIPE_PRICE_" + product.upper()])
         is_monthly = pricing.is_subscription(product)
         cadence = price.get("recurring") or {}
-        if (price.get("active") is not True
+        if (
+            price.get("active") is not True
             or price.get("currency") != "usd"
             or price.get("unit_amount") != offer["price_usd"] * 100
             or (cadence.get("interval") == "month") != is_monthly
             or (is_monthly and cadence.get("interval_count", 1) != 1)
-            or (not is_monthly and cadence)):
+            or (not is_monthly and cadence)
+        ):
             raise HTTPException(409, "Stripe Price does not match the published catalog.")
     account = store.account(db, uid, True)
     now = datetime.now(UTC)
@@ -263,17 +271,28 @@ def recognize(db, event):
         if len(items) == 1 and items[0].get("quantity") == 1:
             paid_price = items[0]["price"]["id"]
             matching = next(
-                (p["id"] for p in pricing.packs()
-                 if enabled(p["id"]) and os.getenv("STRIPE_PRICE_" + p["id"].upper()) == paid_price),
+                (
+                    p["id"]
+                    for p in pricing.packs()
+                    if enabled(p["id"])
+                    and os.getenv("STRIPE_PRICE_" + p["id"].upper()) == paid_price
+                ),
                 None,
             )
             if not matching and paid_price == os.getenv("STRIPE_PRICE_TOPUP") and enabled("topup"):
                 matching = "topup"  # Legacy packs already bought by users.
             if matching:
-                units = (int(os.environ["GRANT_TOPUP"]) if matching == "topup"
-                         else pricing.product(matching)["credits"])
+                units = (
+                    int(os.environ["GRANT_TOPUP"])
+                    if matching == "topup"
+                    else pricing.product(matching)["credits"]
+                )
                 store.grant(
-                    db, uid, "pack:" + obj["id"], units, matching,
+                    db,
+                    uid,
+                    "pack:" + obj["id"],
+                    units,
+                    matching,
                     payment_id=obj.get("payment_intent"),
                     amount_paid=int(obj.get("amount_total", 0)),
                 )
@@ -325,5 +344,6 @@ def recognize(db, event):
         # referral. Replayed invoices and renewals never award it again.
         if newly_granted and obj.get("billing_reason") == "subscription_create":
             from .referrals import reward_paid_referral
+
             reward_paid_referral(db, uid)
         break
