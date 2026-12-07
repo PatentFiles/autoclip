@@ -304,10 +304,21 @@ def run(engine="chromium", width=390, offline=False):
             exceptions = []
             page.on("pageerror", lambda e: exceptions.append(str(e)))
             page.goto(origin + "/#/new?mode=music", wait_until="domcontentloaded")
-            page.get_by_role("heading", name="Make the whole music video.").wait_for(timeout=14000)
-            assert page.locator("#mv-style option").count() == 14
+            page.get_by_role("heading", name="Create your music video").wait_for(timeout=14000)
+            assert page.locator(".mv-style-card").count() == 14
+            assert page.locator(".mv-style-photo").count() == 14
+            assert page.locator(".mv-style-card[aria-pressed=true]").count() == 1
             assert page.get_by_label("Color direction").count() == 1
-            assert page.get_by_label("Resolution").locator("option").count() == 5
+            assert page.locator(".mv-style-photo").first.evaluate(
+                "el => getComputedStyle(el).backgroundImage.includes('style-thumbnails.webp')"
+            ), "Style cards must load the generated photographic thumbnail asset"
+            if width > 850:
+                layout = page.evaluate("""() => {
+                  const a=document.querySelector('.mv-setup-screen .mv-assets').getBoundingClientRect();
+                  const b=document.querySelector('.mv-setup-screen .mv-director').getBoundingClientRect();
+                  return {height:Math.abs(a.height-b.height),width:Math.abs(a.width-b.width)}
+                }""")
+                assert layout["height"] < 3 and layout["width"] < 3, layout
             # The actual device input is always accessible. Never hide this
             # user gesture behind a late network operation.
             with page.expect_file_chooser(timeout=6500) as choice:
@@ -326,8 +337,10 @@ def run(engine="chromium", width=390, offline=False):
                     print("UI_DEBUG", page.locator("body").inner_text()[:950], flush=True)
                     print("NETWORK_DEBUG", transport.events[-30:], transport.errors, flush=True)
                     raise
+                page.get_by_role("button", name="+ Add videos / mass upload").click()
+                page.get_by_role("dialog", name="Add video footage").wait_for()
                 with page.expect_file_chooser(timeout=6500) as videos:
-                    page.get_by_role("button", name="+ Add videos").click()
+                    page.get_by_role("button", name="+ Mass upload videos").click()
                 videos.value.set_files(
                     [
                         {
@@ -342,9 +355,15 @@ def run(engine="chromium", width=390, offline=False):
                         },
                     ]
                 )
+                page.get_by_role("button", name="Upload 2 video(s)").click()
+                page.get_by_role("dialog", name="Add video footage").wait_for(state="hidden")
                 page.get_by_role("button", name="Analyze & create edit").wait_for(timeout=11000)
                 page.get_by_role("button", name="Analyze & create edit").click()
-                page.get_by_role("heading", name="Editable shot timeline").wait_for(timeout=11000)
+                page.get_by_role("heading", name="Magnetic timeline").wait_for(timeout=11000)
+                assert "/music/editor/" in page.url
+                assert page.get_by_role("heading", name="Media browser").count() == 1
+                assert page.get_by_label("Timeline zoom").count() == 1
+                assert page.get_by_label("Resolution").locator("option").count() == 5
                 page.get_by_role("button", name="Split shot 1").click()
                 page.get_by_role("button", name="Save edits").click()
                 page.get_by_role("button", name="Calculate exact render quote").click()
