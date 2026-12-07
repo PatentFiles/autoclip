@@ -298,3 +298,21 @@
 .mv-zoom input{width:100px;}
 .mv-edit-screen .mv-track-clip span{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;}
 .mv-edit-screen .mv-time-grid{min-width:760px;}
+
+/* Symmetrical setup cards and a separate, full-width photographic style gallery. */
+.mv-setup-screen .mv-layout {grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch;gap:18px;}
+.mv-setup-screen .mv-assets,.mv-setup-screen .mv-director {grid-row:1;height:100%;min-height:310px;min-width:0;}
+.mv-setup-screen .mv-assets {grid-column:1;}
+.mv-setup-screen .mv-director {grid-column:2;}
+.mv-setup-screen .mv-styles {grid-column:1/-1;grid-row:2;min-width:0;}
+.mv-edit-screen .mv-styles {display:none;}
+.mv-setup-screen .mv-style-cards {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:14px;}
+.mv-setup-screen .mv-style-card {min-height:198px;padding:9px;gap:8px;}
+.mv-setup-screen .mv-style-photo {display:block;flex:none;position:relative;width:100%;height:auto;aspect-ratio:16/9;background:#141015 url('/music/style-thumbnails.webp') no-repeat;background-size:700% 200%;border-radius:7px;}
+.mv-setup-screen .mv-style-photo::before {display:none;}
+.mv-setup-screen .mv-style-card strong {font-size:14px;line-height:1.3;}
+.mv-setup-screen .mv-style-card small {font-size:12px;line-height:1.45;}
+@media(max-width:1550px){.mv-setup-screen .mv-style-cards{grid-template-columns:repeat(5,minmax(0,1fr));}}
+@media(max-width:1100px){.mv-setup-screen .mv-style-cards{grid-template-columns:repeat(4,minmax(0,1fr));}}
+@media(max-width:850px){.mv-setup-screen .mv-layout{grid-template-columns:minmax(0,1fr);}.mv-setup-screen .mv-assets{grid-column:1;grid-row:1;min-height:0;}.mv-setup-screen .mv-director{grid-column:1;grid-row:2;min-height:0;}.mv-setup-screen .mv-styles{grid-column:1;grid-row:3;}.mv-setup-screen .mv-style-cards{grid-template-columns:repeat(3,minmax(0,1fr));}}
+@media(max-width:590px){.mv-setup-screen .mv-style-cards{grid-template-columns:repeat(2,minmax(0,1fr));}.mv-setup-screen .mv-style-card{min-height:170px;}}

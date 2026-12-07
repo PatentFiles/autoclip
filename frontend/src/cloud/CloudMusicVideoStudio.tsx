@@ -549,21 +549,6 @@ export function CloudMusicVideoStudio({editorOnly=false}:{editorOnly?:boolean}){
         <section className="mv-panel mv-director">
           <div className="mv-section-head"><h2>AI creative director</h2>
             <span>Beat + scene analysis</span></div>
-          <div className="mv-field"><label id="mv-style-label">Choose your editing style</label>
-            <div className="mv-style-cards" role="group" aria-labelledby="mv-style-label">
-              {STYLES.map((entry,i)=><button type="button" key={entry[0]}
-                className={'mv-style-card '+(style===entry[0]?'is-selected':'')}
-                aria-pressed={style===entry[0]} onClick={()=>setStyle(entry[0])}>
-                <span className={'mv-style-example mv-style-'+entry[0]}>
-                  <span className="mv-style-scene"><i/><i/><i/></span>
-                  <span className="mv-style-pacing">{Array.from({length:5},(_,k)=>
-                    <i key={k} style={{width:(13+((i+k*3)%4)*11)+'%'}}/>)}</span>
-                </span>
-                <strong>{entry[1]}</strong><small>{entry[2]}</small>
-              </button>)}
-            </div>
-            <small>Illustrative previews show each style's pacing and color direction, not sample video renders.</small>
-          </div>
           <div className="mv-director-grid">
             <label className="mv-field">Color direction
               <select value={look} onChange={e=>setLook(e.target.value)}>
@@ -609,6 +594,22 @@ export function CloudMusicVideoStudio({editorOnly=false}:{editorOnly?:boolean}){
             {analysisProgress<100&&<small>Actual server processing is running. Progress advances to 100%
               when the completed edit is returned; intermediate steps are not streamed by the API.</small>}
           </div>}
+        </section>
+        <section className="mv-panel mv-styles">
+          <div className="mv-section-head"><h2>Choose your editing style</h2><span>14 creative directions</span></div>
+          <div className="mv-field">
+            <div className="mv-style-cards" role="group" aria-label="Music video editing styles">
+              {STYLES.map((entry,i)=><button type="button" key={entry[0]}
+                className={'mv-style-card '+(style===entry[0]?'is-selected':'')}
+                aria-pressed={style===entry[0]} onClick={()=>setStyle(entry[0])}>
+                <span className="mv-style-example mv-style-photo"
+                  role="img" aria-label={entry[1]+' style example'}
+                  style={{backgroundPosition:(i%7)*(100/6)+'% '+Math.floor(i/7)*100+'%'}}/>
+                <strong>{entry[1]}</strong><small>{entry[2]}</small>
+              </button>)}
+            </div>
+            <small>These sample images help visualize each direction. Actual editing uses your own footage.</small>
+          </div>
         </section>
         <section className="mv-panel mv-preview">
           <div className="mv-section-head"><h2>Music video preview</h2>
