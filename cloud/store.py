@@ -70,6 +70,12 @@ def reserve(db, uid, order, enabled):
             raise HTTPException(409, "A different job used this request ID.")
         return prior
     tier = require_plan(row)
+    from . import compute
+
+    if order.compute_target == "local":
+        compute.selection(db, uid, order.compute_target, order.device_id, order.hardware)
+    elif order.capability in compute.EDITING:
+        data["_editing_backend"] = compute.backend()
     if order.production_preset_id:
         from .production import snapshot
 
@@ -128,7 +134,11 @@ def reserve(db, uid, order, enabled):
     if not order.capability.endswith("-copy"):
         storage_capacity(db, uid, tier, 2**30)
     amount = quote(order, data.get("production"))
-    if order.funding == "company" and order.capability in ("runpod-clip", "runpod-podcast"):
+    if (
+        order.compute_target != "local"
+        and order.funding == "company"
+        and order.capability in ("runpod-clip", "runpod-podcast")
+    ):
         data["_mix_surcharge"] = production_surcharge(order, data.get("production"))
         data["_clip_surcharge"] = order.max_clips - 1 if order.capability == "runpod-clip" else 0
         data["_rate_per_minute"] = str(pricing.rate(order.capability))

@@ -11,6 +11,7 @@ from pathlib import Path
 import numpy as np
 
 from . import sponsorship
+from .acceleration import video_encoder
 from .ffmpeg import display_dimensions, ffmpeg_path, ffprobe_path
 from .podcast_sync import HZ, align, envelope
 
@@ -320,10 +321,7 @@ def render(tracks, settings, folder: Path, progress):
                         "1:a:0",
                         "-t",
                         f"{length:.8f}",
-                        "-c:v",
-                        "libx264",
-                        "-preset",
-                        "veryfast",
+                        *video_encoder(preset="veryfast"),
                         "-pix_fmt",
                         "yuv420p",
                         "-c:a",

@@ -20,6 +20,8 @@ from starlette.responses import JSONResponse
 # through signed object tickets, not through the FastAPI request body.
 MAX_JSON_BYTES = 256 * 1024
 MAX_WEBHOOK_BYTES = 512 * 1024
+# Two-hour podcast timelines can approach the validated 900 KB receipt ceiling.
+MAX_RENDER_RECEIPT_BYTES = 1024 * 1024
 WINDOW_SECONDS = 60.0
 MAX_CLIENT_BUCKETS = 20_000
 
@@ -40,6 +42,8 @@ GROUP_LIMITS = {
     "webhook": 120,
     "oauth-callback": 60,
     "default-write": 120,
+    "worker-receipt": 20,
+    "cpu-worker": 90,
     "read": 300,
     "catalog": 180,
 }
@@ -82,6 +86,8 @@ limiter = FixedWindowLimiter()
 
 
 def route_group(method: str, path: str) -> str:
+    if path.startswith("/internal/compute/"):
+        return "worker-receipt" if path.endswith("/complete") else "cpu-worker"
     if path == "/v1/catalog":
         return "catalog"
     if path == "/v1/billing/webhook":
@@ -110,6 +116,8 @@ def route_group(method: str, path: str) -> str:
         return "integrations"
     if "/thumbnail/" in path:
         return "thumbnail"
+    if path.startswith("/v1/compute/devices/") and "/jobs/" in path and path.endswith("/complete"):
+        return "worker-receipt"
     if path.startswith("/v1/studio/") and path.endswith("/render"):
         return "studio-render"
     return "default-write"
@@ -140,7 +148,7 @@ class CloudSecurityMiddleware:
             (b"referrer-policy", b"no-referrer"),
             (b"permissions-policy", b"camera=(), microphone=(), geolocation=()"),
         ]
-        if path.startswith("/v1/"):
+        if path.startswith(("/v1/", "/internal/compute/")):
             security_headers.append((b"cache-control", b"no-store"))
 
         async def guarded_send(message: dict):
@@ -155,7 +163,7 @@ class CloudSecurityMiddleware:
             response = JSONResponse({"detail": message}, status_code=status, headers=extra)
             await response(scope, receive, guarded_send)
 
-        if not path.startswith("/v1/") or method == "OPTIONS":
+        if not path.startswith(("/v1/", "/internal/compute/")) or method == "OPTIONS":
             return await self.app(scope, receive, guarded_send)
 
         group = route_group(method, path)
@@ -176,7 +184,9 @@ class CloudSecurityMiddleware:
         if method not in ("POST", "PUT", "PATCH", "DELETE"):
             return await self.app(scope, receive, guarded_send)
 
-        bound = MAX_WEBHOOK_BYTES if group == "webhook" else MAX_JSON_BYTES
+        bound = {"webhook": MAX_WEBHOOK_BYTES, "worker-receipt": MAX_RENDER_RECEIPT_BYTES}.get(
+            group, MAX_JSON_BYTES
+        )
         content_lengths = [v for k, v in headers if k.lower() == b"content-length"]
         if len(content_lengths) > 1:
             return await fail(400, "Ambiguous Content-Length header.")

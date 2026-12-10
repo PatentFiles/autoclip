@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field, SecretStr
 
 from . import (
     billing,
+    compute,
     gateway,
     integrations,
     monitoring,
@@ -54,10 +55,21 @@ app = FastAPI(title="AutoClip Cloud", version="1.0", lifespan=production_lifecyc
 # Enforce byte limits and request budgets before authentication, parsing or
 # external vendor calls. The hosting edge must ALSO enforce shared limits.
 app.add_middleware(CloudSecurityMiddleware)
-if os.getenv("WEB_ORIGIN"):
+
+
+def browser_origins():
+    """Exact configured sites plus the two shipped loopback desktop addresses."""
+    values = [os.getenv("WEB_ORIGIN", ""), *os.getenv("WEB_ORIGINS", "").split(",")]
+    origins = [value.strip().rstrip("/") for value in values if value.strip()]
+    if os.getenv("AUTOCLIP_DESKTOP_ENABLED", "1") == "1":
+        origins += ["http://127.0.0.1:8000", "http://localhost:8000"]
+    return list(dict.fromkeys(origins))
+
+
+if browser_origins():
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=[os.environ["WEB_ORIGIN"].rstrip("/")],
+        allow_origins=browser_origins(),
         allow_methods=["GET", "POST", "PUT", "DELETE"],
         allow_headers=["Authorization", "Content-Type"],
     )
@@ -68,6 +80,10 @@ bearer = HTTPBearer()
 
 
 def user(token: HTTPAuthorizationCredentials = Depends(bearer)):
+    if token.credentials.startswith(("acdevice_", "accpu_")) or compute.is_cpu_token(
+        token.credentials
+    ):
+        raise HTTPException(401, "Sign in to use account and project features.")
     return UUID(gateway.identity(token.credentials))
 
 
@@ -81,6 +97,10 @@ def invalid(_request, error):
 
 def available(name, funding):
     cap = CAPS[name]
+    if name in compute.GENERATION and not compute.generation_enabled():
+        return False
+    if name in compute.EDITING and compute.backend() == "cpu":
+        return funding == "company" and compute.cloud_available(name)
     if not cap.configured():
         return False
     if funding == "byok":
@@ -332,8 +352,13 @@ def upload(data: Upload, uid: UUID = Depends(user)):
 
 @app.post("/v1/quote")
 def quote_job(data: Order, uid: UUID = Depends(user)):
-    if not available(data.capability, data.funding):
+    local = data.compute_target == "local"
+    if not local and not available(data.capability, data.funding):
         raise HTTPException(409, "Configure this provider and pricing first.")
+    if local:
+        with store.connection() as db:
+            store.require_plan(store.account(db, uid))
+            compute.selection(db, uid, data.compute_target, data.device_id, data.hardware)
     mix = None
     if data.production_preset_id:
         from .production import snapshot
@@ -350,7 +375,12 @@ def create_job(data: Order, uid: UUID = Depends(user)):
         raise HTTPException(403, "Use Music Video Studio to render an owned edit.")
     with store.connection() as db:
         return store.public_job(
-            store.reserve(db, uid, data, available(data.capability, data.funding))
+            store.reserve(
+                db,
+                uid,
+                data,
+                data.compute_target == "local" or available(data.capability, data.funding),
+            )
         )
 
 
@@ -380,6 +410,8 @@ def job(jid: UUID, uid: UUID = Depends(user)):
     return store.public_job(row)
 
 
+app.include_router(compute.build_internal_router())
+app.include_router(compute.build_router(user))
 app.include_router(build_router(user))
 app.include_router(studio.build_router(user, available))
 app.include_router(music_video_api.build_router(user))

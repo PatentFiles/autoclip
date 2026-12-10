@@ -157,7 +157,13 @@ class MusicTransport:
                 route.fulfill(status=200, content_type="application/octet-stream", body=b"")
                 return
         elif url.hostname == "cloud.test":
-            if path == "/v1/account":
+            if path == "/v1/compute":
+                response = {
+                    "cloud": {"available": True, "backend": "cpu"},
+                    "generation_enabled": False,
+                    "devices": [],
+                }
+            elif path == "/v1/account":
                 response = {
                     "user_id": USER,
                     "tier": "pro",
@@ -314,8 +320,10 @@ def run(engine="chromium", width=390, offline=False):
             ), "Style cards must load the generated photographic thumbnail asset"
             if width > 850:
                 layout = page.evaluate("""() => {
-                  const a=document.querySelector('.mv-setup-screen .mv-assets').getBoundingClientRect();
-                  const b=document.querySelector('.mv-setup-screen .mv-director').getBoundingClientRect();
+                  const a=document.querySelector('.mv-setup-screen .mv-assets')
+                    .getBoundingClientRect();
+                  const b=document.querySelector('.mv-setup-screen .mv-director')
+                    .getBoundingClientRect();
                   return {height:Math.abs(a.height-b.height),width:Math.abs(a.width-b.width)}
                 }""")
                 assert layout["height"] < 3 and layout["width"] < 3, layout

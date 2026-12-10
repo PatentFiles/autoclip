@@ -4,6 +4,7 @@ import {auth,call,configured} from './client'
 import {cloudDatabase,useCloudSession} from './CloudData'
 import {ProjectThumbnailPicker} from './ProjectThumbnailPicker'
 import './music-video-studio.css'
+import { ProcessingPanel, useCompute, computeQuery, computeBody } from './Compute'
 
 type Source={
   id:string;name:string;media_type:'audio'|'video';duration_seconds:number;
@@ -88,6 +89,8 @@ function filterCss(grade:Grade){
 
 export function CloudMusicVideoStudio({editorOnly=false}:{editorOnly?:boolean}){
   const session=useCloudSession(),db=cloudDatabase()
+  const compute=useCompute()
+  const computeKey=computeQuery(compute.selection)
   const [params,setParams]=useSearchParams()
   const navigate=useNavigate()
   const {projectId:routeProjectId}=useParams()
@@ -116,6 +119,7 @@ export function CloudMusicVideoStudio({editorOnly=false}:{editorOnly?:boolean}){
   const [codec,setCodec]=useState('h264')
   const [quote,setQuote]=useState<Quote|null>(null)
   const [pendingId,setPendingId]=useState('')
+  useEffect(()=>{setQuote(null);setPendingId('')},[computeKey])
   const [busy,setBusy]=useState('')
   const [analysisProgress,setAnalysisProgress]=useState(-1)
   const [analysisPhase,setAnalysisPhase]=useState('')
@@ -421,13 +425,13 @@ export function CloudMusicVideoStudio({editorOnly=false}:{editorOnly?:boolean}){
     setBusy('quote');setError('')
     try{
       const query=new URLSearchParams({
-        resolution,aspect,codec,format:outputFormat,
+        resolution,aspect,codec,format:outputFormat,...computeBody(compute.selection),
       })
       const result=await call<Quote>(session,
         '/v1/studio/projects/'+projectId+'/music/quote?'+query)
       setQuote(result)
       setNotice(result.available?'Review the quote below before approving rendering.':
-        'Editing is available. This resolution cannot be billed until a benchmarked GPU worker is configured.')
+        'Your edit is saved. This output is currently unavailable on the selected processing option.')
     }catch(e){setError(e instanceof Error?e.message:String(e))}
     finally{setBusy('')}
   }
@@ -440,7 +444,7 @@ export function CloudMusicVideoStudio({editorOnly=false}:{editorOnly?:boolean}){
       const result=await call<{job_id:string;credits:number;status:string}>(
         session,'/v1/studio/projects/'+projectId+'/music/render','POST',{
           request_id:id,revision,max_credits:quote.total,
-          resolution,codec,format:outputFormat,aspect,
+          resolution,codec,format:outputFormat,aspect,...computeBody(compute.selection),
         })
       setPendingId('')
       setQuote(null)
@@ -786,6 +790,7 @@ export function CloudMusicVideoStudio({editorOnly=false}:{editorOnly?:boolean}){
         <div className="mv-export">
           <div className="mv-section-head"><h2>Render & export</h2>
             <span>Review cost first</span></div>
+          <ProcessingPanel disabled={!!busy}/>
           <label className="mv-field">Resolution
             <select value={resolution} onChange={e=>{setResolution(e.target.value);setQuote(null)}}>
               {RESOLUTIONS.map(r=><option key={r[0]} value={r[0]}>{r[1]}</option>)}
@@ -799,25 +804,22 @@ export function CloudMusicVideoStudio({editorOnly=false}:{editorOnly?:boolean}){
               {codecOptions.map(c=><option key={c} value={c}>{c==='vp9'?'WebM · VP9':
                 c==='hevc'?'MP4 · HEVC / H.265':'MP4 · H.264'}</option>)}
             </select></label>
-          <button className="btn btn-ghost mv-wide" disabled={!doc||dirty||!!busy}
+          <button className="btn btn-ghost mv-wide" disabled={!doc||dirty||!!busy||!compute.ready}
             onClick={()=>{void getQuote()}}>
             {busy==='quote'?'Calculating…':'Calculate exact render quote'}</button>
           {dirty&&<p className="mv-muted">Save your timeline before requesting a new quote.</p>}
           {quote&&<div className="mv-quote">
-            <strong>{quote.total.toLocaleString()} credits</strong>
-            <small>{quote.width} × {quote.height} · {quote.minutes} billed minute(s)</small>
+            <strong>{quote.total.toLocaleString()} {compute.selection.compute_target==='local'?'cloud processing credits · Local':'credits'}</strong>
+            <small>{quote.width} × {quote.height} · {quote.minutes} minute(s)</small>
             <dl><div><dt>Encoding / rendering</dt><dd>{quote.render}</dd></div>
               <div><dt>Per-shot color</dt><dd>{quote.shot_grading}</dd></div>
               <div><dt>Timed lyrics</dt><dd>{quote.lyric_captions}</dd></div>
               <div><dt>Dense edits</dt><dd>{quote.dense_editing}</dd></div></dl>
             <button className="btn btn-primary mv-wide" disabled={!quote.available||!!busy}
               onClick={()=>{void render()}}>Confirm & render video</button>
-            {!quote.available&&<p className="mv-muted">This output isn't enabled until its real
-              GPU cost is measured and the worker meets the profitability gate.
-              Your edit can still be saved.</p>}
+            {!quote.available&&<p className="mv-muted">This output is unavailable on the selected processing option. Choose another output or connected computer. Your edit can still be saved.</p>}
           </div>}
-          {!configured&&<p className="mv-muted">Signed cloud uploads and final rendering require
-            the deployed AutoClip API. No credits are charged while editing.</p>}
+          {!configured&&<p className="mv-muted">The processing connection is temporarily unavailable. No credits are charged while editing.</p>}
         </div>
       </aside>
     </div>

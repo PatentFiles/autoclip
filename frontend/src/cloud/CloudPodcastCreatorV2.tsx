@@ -509,7 +509,7 @@ export function CloudPodcastCreatorV2(){
           <button className="btn btn-primary" type="submit" disabled={!canCreate}>
             {busy==='create'?'Saving episode…':'Create episode'}</button>
         </form>
-        <p className="ac-muted">Creating the project draft never spends processing credits. GPU editing and long-form rendering require the hosted RunPod service, and the final rate is shown before confirming a job.</p>
+        <p className="ac-muted">Creating the project draft never spends processing credits. Choose a connected computer or online cloud processing on the project page. Review the processing quote before starting the episode.</p>
       </section>
       {busy&&<p role="status">Working: {busy}…</p>}
       {notice&&<p role="status">{notice}</p>}{error&&<p role="alert">{error}</p>}

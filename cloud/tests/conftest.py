@@ -48,12 +48,11 @@ def pg(tmp_path_factory):
         check=True,
     )
     pw.unlink()
-    # Debian/Ubuntu PostgreSQL binaries default to /var/run/postgresql for
-    # Unix sockets. The non-root GitHub runner cannot create files there.
-    # Keep this disposable cluster's socket inside its own writable tmp dir.
+    # All tests connect over loopback TCP. Disable Unix sockets so the same
+    # disposable cluster works in rootless and Unix-socket-restricted runners.
     options = f"-h 127.0.0.1 -p {port}"
     if os.name != "nt":
-        options += f" -k {base}"
+        options += " -c unix_socket_directories=''"
     result = subprocess.run(
         [
             binaries["pg_ctl"],
@@ -117,6 +116,10 @@ def pg(tmp_path_factory):
 @pytest.fixture
 def tenants(pg, monkeypatch):
     admin, restricted = pg
+    # Existing provider tests explicitly exercise the optional legacy transport.
+    # CPU/local tests override these flags for the launch default.
+    monkeypatch.setenv("AUTOCLIP_EDITING_BACKEND", "runpod")
+    monkeypatch.setenv("AUTOCLIP_ENABLE_GENERATION", "1")
     monkeypatch.setenv("DATABASE_URL", restricted)
     for k in (
         "HIGGSFIELD_KEY",

@@ -1,0 +1,21 @@
+.ac-compute{padding:16px;border:1px solid #303849;border-radius:14px;background:rgba(17,24,39,.55);margin:14px 0;min-width:0;color:inherit}
+.ac-compute-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.ac-compute-heading>strong{display:flex;gap:8px;align-items:center}
+.ac-compute fieldset{border:0;padding:0;margin:0;min-width:0}
+.ac-compute-modes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.ac-compute-modes>button{display:flex;gap:10px;align-items:center;text-align:left;padding:12px;border:1px solid #374151;border-radius:10px;color:inherit;background:#171e2b;min-width:0;cursor:pointer}
+.ac-compute-modes>button[aria-pressed=true]{border-color:#9579ec;background:rgba(133,94,224,.18);box-shadow:inset 0 0 0 1px #9579ec}
+.ac-compute-modes>button:focus-visible{outline:2px solid #c4b5fd;outline-offset:3px}
+.ac-compute-modes strong,.ac-compute-modes small{display:block;overflow-wrap:anywhere}
+.ac-compute-modes small{font-size:11px;color:#b2bbca;margin-top:3px}
+.ac-compute-modes svg{flex-shrink:0}
+.ac-compute-fields{display:grid;grid-template-columns:1.3fr 1fr;gap:10px;margin-top:12px}
+.ac-compute-fields label{display:flex;flex-direction:column;gap:6px;font-size:12px;min-width:0}
+.ac-compute-fields select{width:100%;min-width:0;padding:9px;border:1px solid #374151;border-radius:7px;background:#141b27;color:#e5e7eb}
+.ac-compute p{font-size:12px;line-height:1.55;color:#bbc4d3;margin:10px 0 0}
+.ac-compute .ac-compute-status{color:#d7c9ff}
+.ac-compute-connect{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px;padding-top:12px;border-top:1px solid #303849;font-size:12px;flex-wrap:wrap}
+.ac-compute-connect .btn{white-space:normal}
+.ac-compute :disabled{opacity:.55;cursor:not-allowed}
+.mv-inspector .ac-compute-modes,.mv-inspector .ac-compute-fields{grid-template-columns:1fr}
+@media(max-width:540px){.ac-compute{padding:12px}.ac-compute-fields{grid-template-columns:1fr}.ac-compute-modes>button{padding:10px;gap:7px}.ac-compute-modes strong{font-size:12px}.ac-compute-modes small{font-size:10px}}

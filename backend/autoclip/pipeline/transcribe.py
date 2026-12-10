@@ -8,6 +8,7 @@ trim-handle snapping all derive from it.
 from __future__ import annotations
 
 import logging
+import os
 from collections.abc import Callable
 from pathlib import Path
 
@@ -35,6 +36,11 @@ def resolve_compute(settings: WhisperSettings, gpu: GPUInfo | None = None) -> tu
     override is warned about and ignored rather than honoured into a crash.
     """
     gpu = gpu if gpu is not None else report().gpu
+    if os.getenv("AUTOCLIP_COMPUTE_HARDWARE") == "cpu":
+        # A selected CPU job must not silently take over the graphics card.
+        from ..system import query_compute_types
+
+        gpu = GPUInfo(supported_compute_types=query_compute_types("cpu"))
     automatic = gpu.compute_type
 
     override = settings.compute_type

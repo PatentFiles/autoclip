@@ -18,7 +18,7 @@ function trustedEndpoint(value?: string) {
   }
 }
 // Supabase login is independent of the paid processing API. Allow customers
-// to verify email/Google authentication before GPU or billing deployment.
+// to verify email/Google authentication before processing or billing deployment.
 export const authConfigured = Boolean(
   publishableKey && trustedEndpoint(supabaseUrl),
 )
@@ -73,6 +73,7 @@ export const names: Record<string, string> = {
   'runpod-scene': 'Recreate a scene with Wan',
   'runpod-clip': 'Clip a video',
   'runpod-podcast': 'Edit a podcast',
+  'runpod-music': 'Arrange a music video',
   'openai-thumbnail': 'Generate a thumbnail',
   'openai-thumbnail-edit': 'Design a thumbnail from a video frame',
   'higgsfield-video': 'Generate video',

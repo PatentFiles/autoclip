@@ -23,7 +23,7 @@ PKG = ROOT / "packaging"
 BACKEND = ROOT / "backend/autoclip"
 ARTIFACTS = ("AutoClip-Windows-Setup.exe", "AutoClip-macOS-Installer.zip")
 ASSET_SUFFIXES = {".js", ".css", ".ttf", ".woff", ".woff2", ".png", ".webp", ".svg", ".jpg", ".ico"}
-WINDOWS_PREFIX = "2026.12.05-podcast-cloud-ready-"
+WINDOWS_PREFIX = "2026.12.10-connected-editing-"
 
 
 def payload_files():
@@ -35,9 +35,21 @@ def payload_files():
     for name in ("docker-compose.yaml", "development-sql.yaml", "LICENSE"):
         yield BACKEND / "assets/postiz" / name
     yield BACKEND / "assets/creative-studio.md"
+    for relative in (
+        "cloud/__init__.py",
+        "cloud/music.py",
+        "cloud/music_video.py",
+        "cloud/worker/__init__.py",
+        "cloud/worker/handler.py",
+        "cloud/worker/production.py",
+        "cloud/worker/studio.py",
+    ):
+        file = ROOT / relative
+        if file.exists():
+            yield file
     yield BACKEND / "static/index.html"
-    for file in sorted((BACKEND / "static/assets").iterdir()):
-        if file.is_file() and file.suffix.lower() in ASSET_SUFFIXES:
+    for file in sorted((BACKEND / "static").rglob("*")):
+        if file.is_file() and file.suffix.lower() in ASSET_SUFFIXES | {".mp3"}:
             yield file
 
 
@@ -69,7 +81,7 @@ def desktop_config(file):
     return json.dumps({"installed": {"client_id": client_id, "client_secret": secret}}).encode()
 
 
-def build_payload(google_config, dropbox_app_key=None, x_client_id=None):
+def build_payload(google_config, dropbox_app_key=None, x_client_id=None, workspace_config=None):
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w") as z:
         for file in payload_files():
@@ -88,6 +100,34 @@ def build_payload(google_config, dropbox_app_key=None, x_client_id=None):
             write_item(
                 z, "backend/autoclip/assets/google-desktop.json", desktop_config(google_config)
             )
+        if workspace_config:
+            raw = json.loads(workspace_config.read_text(encoding="utf-8-sig"))
+            allowed = {"api_origin", "supabase_url", "publishable_key", "website_url"}
+            if set(raw) != allowed:
+                raise ValueError(
+                    "Workspace config must contain only the four public connection fields."
+                )
+            from urllib.parse import urlsplit
+
+            for name in allowed - {"publishable_key"}:
+                url = urlsplit(raw[name])
+                if (
+                    url.scheme != "https"
+                    or not url.hostname
+                    or url.username
+                    or url.password
+                    or url.query
+                    or url.fragment
+                    or url.path not in {"", "/"}
+                ):
+                    raise ValueError("Use an HTTPS public workspace origin.")
+            public_key = raw["publishable_key"]
+            if not isinstance(public_key, str) or not public_key.startswith("sb_publishable_"):
+                raise ValueError("Use a Supabase publishable key, never a server secret.")
+            write_item(z, "backend/autoclip/assets/workspace.json", json.dumps(raw).encode())
+        # Included podcast music is the same in the website and installed worker.
+        for file in sorted((ROOT / "frontend/public/music").glob("*.mp3")):
+            write_item(z, "cloud/music/" + file.name, file.read_bytes())
     return out.getvalue()
 
 
@@ -146,12 +186,19 @@ def main():
         "--dropbox-app-key", help="Public Dropbox app key for the desktop OAuth flow"
     )
     parser.add_argument("--x-client-id", help="Public X Native App client ID for desktop OAuth")
+    parser.add_argument(
+        "--workspace-config",
+        type=Path,
+        help="JSON containing only public API, website, and Supabase sign-in settings",
+    )
     args = parser.parse_args()
     if os.name != "nt":
         parser.error("Run this release build on Windows. The macOS archive is assembled there too.")
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
-    payload = build_payload(args.google_desktop_client, args.dropbox_app_key, args.x_client_id)
+    payload = build_payload(
+        args.google_desktop_client, args.dropbox_app_key, args.x_client_id, args.workspace_config
+    )
     # Verify both staged artifacts before replacing the previous release.
     with tempfile.TemporaryDirectory(dir=output, prefix="build-") as staging:
         stage = Path(staging)

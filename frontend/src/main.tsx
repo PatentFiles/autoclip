@@ -24,7 +24,8 @@ import { UploadQueue } from './pages/UploadQueue'
 // Bolt runs Vite's dev server in a browser container. A preview without cloud keys
 // should display setup, while a desktop install still opens its local API.
 const boltPreview = import.meta.env.DEV && /(?:^|\.)(?:webcontainer-api\.io|webcontainer\.io|stackblitz\.io|bolt\.host)$/.test(location.hostname)
-const hosted = import.meta.env.MODE !== 'desktop' && (import.meta.env.MODE === 'cloud' || import.meta.env.VITE_APP_MODE === 'cloud' || boltPreview)
+const connectedDesktop = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname) && /^\/online(?:\/|$)/.test(location.pathname)
+const hosted = connectedDesktop || import.meta.env.MODE !== 'desktop' && (import.meta.env.MODE === 'cloud' || import.meta.env.VITE_APP_MODE === 'cloud' || boltPreview)
 const CloudApp = lazy(() => import('./cloud/CloudApp'))
 function desktopRouter() {return createBrowserRouter([
   {

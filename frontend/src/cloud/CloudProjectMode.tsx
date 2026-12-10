@@ -12,7 +12,7 @@ const descriptions:Record<Mode,string>={
   clips:'Turn a long recording or finished podcast into short highlights for Reels, Shorts and TikTok.',
   podcast:'Build a complete episode with any combination of cameras and microphones.',
   video:'Animate scenes from your source footage and edit the finished video.',
-  music:'Create a visual treatment or music video, then refine the completed edit.',
+  music:'Arrange existing footage around your music, then refine the cut timing and color.',
 }
 export function CloudModePanel({mode}:{mode:Mode}){
   if(mode==='podcast')return <CloudPodcastCreatorV2/>
@@ -141,7 +141,7 @@ function CloudDraftMode({mode}:{mode:Exclude<Mode,'podcast'>}){
               {[1,3,5,10,15,20].map(v=><option key={v} value={v}>{v} clips</option>)}
             </select>
           </label>
-          <p className="ac-muted">The current GPU pipeline processes up to 20 candidate clips per run. For more highlights, you can start another run or adjust your source. Each job has its own credit quote.</p>
+          <p className="ac-muted">Each processing job can create up to 20 candidate clips. For more highlights, you can start another run or adjust your source. Each job has its own credit quote.</p>
         </>}
         {mode==='video'&&<div className="ac-form">
           <label>Describe the animated scene

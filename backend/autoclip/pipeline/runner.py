@@ -324,6 +324,14 @@ class PipelineRunner:
                 progress=self._stage_progress(stage),
                 check_cancelled=self._check_cancelled,
             )
+        elif self.settings.clips.highlight_mode == "transcript":
+            self._emit(stage, 0.0, "Finding complete dialogue segments")
+            clips = highlights.detect_transcript(
+                transcript,
+                detection_config(self.settings),
+                job_id=self.job.id,
+                silences=silences,
+            )
         else:
             provider_name = self.job.provider or self.settings.active_provider
             provider = build_provider(provider_name, self.settings)
@@ -376,7 +384,7 @@ class PipelineRunner:
 
         # Selecting local visual highlights must work on a clean offline desktop.
         # Reuse a face model already cached here; otherwise use the centred frame.
-        if self.settings.clips.highlight_mode == "visual" or not transcript.words:
+        if self.settings.clips.highlight_mode in {"visual", "transcript"} or not transcript.words:
             config.centre_only = not models.is_available("face_landmarker")
 
         sponsor_ranges = sponsorship.read_ranges(self.source.id)

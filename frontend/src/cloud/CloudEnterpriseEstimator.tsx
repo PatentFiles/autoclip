@@ -2,6 +2,7 @@ import { useMemo, useState, type FormEvent } from 'react'
 import { Modal } from '../components/Modal'
 import { cloudDatabase, useCloudSession } from './CloudData'
 import catalog from '../../../catalog/pricing.json'
+import { generationEnabled } from './Compute'
 
 type QuoteFields = {
   clipMinutes: number; podcastMinutes: number; scripts: number;
@@ -9,7 +10,7 @@ type QuoteFields = {
 }
 const examples: QuoteFields = {
   clipMinutes: 4000, podcastMinutes: 300, scripts: 100,
-  thumbnails: 40, generatedSeconds: 20, storageGB: 200,
+  thumbnails: 40, generatedSeconds: generationEnabled ? 20 : 0, storageGB: 200,
 }
 const enterprise = catalog.monthly.filter(p => p.id.startsWith('enterprise_'))
 const safe = (v: number) => Number.isFinite(v) ? Math.max(0, Math.min(1000000, Math.ceil(v))) : 0
@@ -61,7 +62,7 @@ export function CloudEnterpriseEstimator({ onClose, rates }: { onClose: () => vo
   }
   return <Modal title="Enterprise pricing estimator" subtitle="Estimate a monthly budget from your real workload." className="ac-enterprise-modal" onClose={onClose}>
     <div className="ac-estimator">
-      <p className="ac-muted">Processing credits are not OpenAI tokens. We estimate by source video minutes, generated images and output seconds, with an exact quote before each live job.</p>
+      <p className="ac-muted">Estimate online processing from source video minutes and selected extras. Each job shows its exact quote before you confirm. Local rendering uses your own computer without cloud processing credits.</p>
       <div className="ac-estimate-inputs">
         {([
           ['clipMinutes', 'Video to clip', 'source minutes'],
@@ -70,7 +71,7 @@ export function CloudEnterpriseEstimator({ onClose, rates }: { onClose: () => vo
           ['thumbnails', 'AI-generated thumbnails', 'images'],
           ['generatedSeconds', 'Generated AI video', 'seconds'],
           ['storageGB', 'Required cloud storage', 'GB'],
-        ] as const).map(([key, title, unit]) => <label className="ac-estimator-field" key={key}>
+        ] as const).filter(([key]) => generationEnabled || key !== 'generatedSeconds').map(([key, title, unit]) => <label className="ac-estimator-field" key={key}>
           <span>{title}<small>{unit}</small></span>
           <input type="number" min={0} step={1} max={1000000} value={form[key]}
             onChange={e => update(key, e.target.value)} />

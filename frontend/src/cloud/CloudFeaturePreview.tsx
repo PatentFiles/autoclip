@@ -46,12 +46,12 @@ export function CloudFeaturePreview({feature,plan,onClose}:{
         <DemoRow title="Schedule" detail="Choose a time · private by default"/>
       </>:category==='providers'?<>
         <DemoRow title="OpenAI" detail="Your own API key · secure server storage"/>
-        <DemoRow title="RunPod" detail="Company-funded credit quotes"/>
+        <DemoRow title="Processing" detail="Online cloud or your connected computer"/>
         <DemoRow title="Model choices" detail="Availability depends on configured worker and verified rates"/>
       </>:<>
         <DemoRow title="Podcast sessions" detail="Create from video or audio tracks"/>
         <DemoRow title="Clips" detail="Review short-form highlights"/>
-        <DemoRow title="Music video · Scene animation" detail="Organize and reopen projects"/>
+        <DemoRow title="Music video arrangement" detail="Organize and reopen projects"/>
       </>}
     </div>}
     <p className="ac-muted">This is an illustrative interface preview, not a screenshot of your private account. Actual controls depend on the installed integrations and deployed media workers.</p>

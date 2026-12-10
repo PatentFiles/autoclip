@@ -58,5 +58,7 @@ def worker_file(identifier):
     filename = BEDS[identifier]["slug"] + ".mp3"
     target = Path(__file__).resolve().parent / "music" / filename
     if not target.is_file():
+        target = Path(__file__).resolve().parent.parent / "frontend" / "public" / "music" / filename
+    if not target.is_file():
         raise ValueError("The selected included music has not been bundled into this worker.")
     return target

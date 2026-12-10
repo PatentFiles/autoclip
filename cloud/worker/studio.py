@@ -287,7 +287,10 @@ def render_session(job, folder, target, output_path, download, storage_url, uplo
     else:
         episode.replace(output)
     if job.get("production"):
-        from production import finish
+        if __package__:
+            from .production import finish
+        else:
+            from production import finish
 
         output = finish(output, folder, job["production"], download)
     receipt = upload_result(target, output, output_path)

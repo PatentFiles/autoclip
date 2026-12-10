@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from collections.abc import Callable
 from dataclasses import replace
 
@@ -39,6 +40,73 @@ LOCAL_CONCURRENCY = 1
 
 class HighlightError(RuntimeError):
     """Highlight detection produced nothing usable."""
+
+
+def detect_transcript(
+    transcript: Transcript,
+    config: DetectionConfig,
+    *,
+    job_id: str,
+    silences: list[Silence] | None = None,
+) -> list[Clip]:
+    """Select complete spoken passages without a separate language-model API.
+
+    This is a transparent editing heuristic, not a prediction of popularity.
+    Sentence/pause boundaries, continuous speech, and vocabulary variety rank
+    candidates. Existing word-level refinement protects the beginning and end.
+    """
+    words = transcript.words
+    if not words:
+        return []
+    terminal = re.compile(r"[.!?][\"'\u201d\u2019)]*$")
+    starts = [0]
+    for index in range(1, len(words)):
+        if (
+            terminal.search(words[index - 1].text.strip())
+            or words[index].start - words[index - 1].end >= 0.65
+        ) and words[index].start - words[starts[-1]].start >= 4:
+            starts.append(index)
+    desired = min(config.max_duration_s, max(config.min_duration_s, 45))
+    candidates = []
+    for first in starts:
+        endings = []
+        for last in range(first, len(words)):
+            length = words[last].end - words[first].start
+            if length > config.max_duration_s:
+                break
+            at_boundary = (
+                last == len(words) - 1
+                or terminal.search(words[last].text.strip())
+                or words[last + 1].start - words[last].end >= 0.65
+            )
+            if length >= config.min_duration_s and at_boundary:
+                endings.append(last)
+        if not endings:
+            continue
+        last = min(endings, key=lambda i: abs(words[i].end - words[first].start - desired))
+        length = words[last].end - words[first].start
+        spoken = words[first : last + 1]
+        normalized = [re.sub(r"\W+", "", w.text).lower() for w in spoken]
+        variety = len(set(normalized)) / max(1, len(normalized))
+        gaps = sum(max(0, b.start - a.end - 0.3) for a, b in zip(spoken, spoken[1:], strict=False))
+        score = round(45 + 25 * variety + 20 * max(0, 1 - gaps / max(1, length)))
+        title = " ".join(w.text.strip() for w in spoken[:10]).strip()
+        candidates.append(
+            ClipCandidate(
+                start_word_index=first,
+                end_word_index=last,
+                title=title,
+                hook="",
+                score=max(0, min(100, score)),
+                reason=(
+                    "Complete dialogue passage selected from sentence boundaries "
+                    "and speech continuity."
+                ),
+            )
+        )
+    if not candidates:
+        raise HighlightError("No complete dialogue passage fits the requested clip length.")
+    return build_clips(transcript, candidates, config, job_id=job_id, silences=silences or [])
 
 
 def build_windows(

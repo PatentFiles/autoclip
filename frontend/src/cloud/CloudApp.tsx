@@ -15,6 +15,7 @@ import { CloudCreate, CloudJobs } from './CloudJobs'
 import { CloudWorkspace } from './CloudWorkspace'
 import './navigation.css'
 import './cloud.css'
+import { ComputeProvider } from './Compute'
 
 // Preserve a referral across email verification and Google OAuth redirects.
 const incomingReferral = new URLSearchParams(location.search).get('ref')
@@ -60,7 +61,7 @@ function SignIn() {
         })
         if (error) throw error
         if (!data.session) {
-          setNotice('Account created. This Supabase project still requires email confirmation. Disable Confirm email under Authentication > Providers > Email to allow immediate sign-in for new registrations.')
+          setNotice('Account created. Check your email to confirm your account, then sign in.')
         } else {
           setNotice('Your account has been created. Opening your workspace…')
         }
@@ -379,8 +380,8 @@ function Keys({
 const tourContent: Record<Page, { title: string; summary: string; next: string }> = {
   create: {
     title: 'Create clips and videos',
-    summary: 'Start from a source video or a YouTube link, prepare short-form clips, or request a generated video, podcast edit, thumbnail or copy.',
-    next: 'Source uploads and media processing become available when the cloud API and rendering workers are deployed.',
+    summary: 'Start from your footage or a YouTube link, prepare short clips, edit a podcast, or arrange music videos around your song.',
+    next: 'Sign in to upload media and choose cloud processing or a connected Windows or Mac computer.',
   },
   jobs: {
     title: 'My jobs',
@@ -467,7 +468,7 @@ export default function CloudApp() {
         if (currentUser.current === session.user.id) setError(message(err))
       })
   }, [refresh, session])
-  if (session) return <CloudWorkspace session={session} />
+  if (session) return <ComputeProvider key={session.user.id} session={session}><CloudWorkspace session={session} /></ComputeProvider>
   return (
     <div className="web-studio">
       <header>
@@ -490,16 +491,10 @@ export default function CloudApp() {
         <WebsiteTour page={page} hasSession={!!session} onExit={() => setTour(false)} />
       ) : !authConfigured ? (
         <main className="wc-gate">
-          <h1>Connect Supabase authentication</h1>
+          <h1>AutoClip is being connected</h1>
           <p>
-            Set the following public project values in the Bolt environment
-            and rebuild. Do not use the Supabase service-role or secret key.
+            Account sign-in is temporarily unavailable. You can explore the workspace and return when the connection is ready.
           </p>
-          <code>
-            VITE_SUPABASE_URL
-            <br />
-            VITE_SUPABASE_PUBLISHABLE_KEY
-          </code>
           <button onClick={() => setTour(true)}>Explore website preview</button>
         </main>
       ) : loading ? (

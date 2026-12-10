@@ -646,6 +646,7 @@ def serve(
     ),
 ) -> None:
     """Start the AutoClip web app."""
+    import os
     import threading
     import webbrowser
 
@@ -664,6 +665,8 @@ def serve(
         )
 
     url = f"http://{'localhost' if host in ('127.0.0.1', '0.0.0.0') else host}:{port}"
+    if os.getenv("AUTOCLIP_OPEN_WORKSPACE") == "1":
+        url += "/online"
     console.print(f"[green]AutoClip[/green] starting on [cyan]{url}[/cyan]")
 
     if host == "0.0.0.0":  # noqa: S104
