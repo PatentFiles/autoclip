@@ -163,6 +163,8 @@ The public key is the only required repository Actions configuration variable. P
 
 The installers do not include account sessions, workspaces, media, `.env` files, or server/provider secrets. CI does not sign/notarize binaries or eliminate operating-system trust dialogs.
 
+The Mac bootstrap requires Homebrew. When the selected Homebrew Python reports `x86_64`, it installs Rust, CMake, pkgconf and OpenSSL and supplies the OpenSSL build paths before installing Python dependencies. This covers observed Intel source builds of `cryptography` and `sentencepiece`; Apple Silicon skips those additional build tools. Native CI has developer toolchains preinstalled, so that fact alone does not prove a clean computer has the prerequisites. First-install compilation can take several minutes.
+
 ## Verification before paid launch
 
 ### Isolated checks

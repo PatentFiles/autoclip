@@ -42,6 +42,8 @@ The **Desktop release** GitHub Actions workflow builds the Windows installer and
 
 The workflow installs the packaged application on Windows, Apple Silicon macOS, and Intel macOS, checks its bundled UI, and performs CPU media edits with real FFmpeg and isolated synthetic inputs. It does not sign/notarize binaries, click through trust dialogs, verify hardware acceleration, or prove long-recording performance. Record those checks separately.
 
+The Mac installer requires Homebrew. It installs Python and FFmpeg, and on Intel also provisions Rust, CMake, pkgconf and OpenSSL for dependencies that currently build from source. The observed Intel CI installation compiled `cryptography` and `sentencepiece`; allow several minutes for a first installation. The installer detects the selected Python's architecture rather than assuming the terminal's architecture.
+
 Set the repository Actions variable `VITE_SUPABASE_PUBLISHABLE_KEY` to the project's modern publishable key. No server or worker secrets belong in this workflow. Its default public inputs are API `https://autoclip-api-production.up.railway.app`, Supabase `https://ensljgpzjicdasoljrsj.supabase.co`, and website `https://autoclip-web-production-33387855.up.railway.app`. The workflow validates those inputs and packages the same connection settings used to build the UI. The reserved API address alone is not evidence that the API is live.
 
 For a local Windows build after `npm run build:desktop`, supply a public workspace JSON containing only `api_origin`, `supabase_url`, `publishable_key`, and `website_url`:
