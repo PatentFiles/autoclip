@@ -165,11 +165,11 @@ export function ProcessingPanel({ disabled = false }: { disabled?: boolean }) {
           <Icon name="panel" /><span><strong>My computer</strong><small>Use local CPU or GPU</small></span></button>
       </div>
       {local && <div className="ac-compute-fields">
-        <label>Computer<select value={selection.device_id || ''} onChange={e => select({ device_id: e.target.value || undefined, hardware: 'auto' })}>
+        <label>Computer<select aria-label="Computer" value={selection.device_id || ''} onChange={e => select({ device_id: e.target.value || undefined, hardware: 'auto' })}>
           <option value="">Choose a connected computer</option>
           {overview?.devices.map(item => <option key={item.id} value={item.id}>{item.name} · {item.online ? 'Online' : 'Offline'}</option>)}
         </select></label>
-        <label>Acceleration<select value={selection.hardware} onChange={e => select({ hardware: e.target.value as Hardware })}>
+        <label>Acceleration<select aria-label="Acceleration" value={selection.hardware} onChange={e => select({ hardware: e.target.value as Hardware })}>
           <option value="auto">Automatic</option><option value="cpu">CPU only</option>
           <option value="gpu" disabled={!device?.hardware?.gpu_available}>GPU{device?.hardware?.gpu_name ? ' · ' + device.hardware.gpu_name : ''}</option>
         </select></label>

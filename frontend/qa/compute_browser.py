@@ -7,6 +7,7 @@ contacts a real user account, processing provider or storage bucket.
 """
 
 import argparse
+import contextlib
 import functools
 import importlib
 import json
@@ -147,7 +148,7 @@ class Transport(MusicTransport):
                 ],
             }
         elif path == "/v1/production":
-            data = {"assets": [], "default": None, "can_share": False}
+            data = {"assets": [], "default": None, "included_music": True, "can_share": False}
         elif path.endswith("/music/quote"):
             query = parse_qs(urlsplit(req.url).query)
             self.quote_queries.append(query)
@@ -212,6 +213,7 @@ with sync_playwright() as pw:
             viewport={"width": width, "height": 860}, service_workers="block"
         )
         transport = Transport(origin)
+        context.tracing.start(screenshots=True, snapshots=True, sources=True)
 
         def isolate(route, _request=None, *, fixture=transport):
             target = urlsplit(route.request.url)
@@ -233,67 +235,85 @@ with sync_playwright() as pw:
         page = context.new_page()
         errors = []
         page.on("pageerror", lambda e, found=errors: found.append(str(e)))
-        page.goto(origin + "/#/music/editor/" + PROJECT, wait_until="domcontentloaded")
-        page.get_by_role("heading", name="Magnetic timeline").wait_for(timeout=15000)
-        panel = page.get_by_role("region", name="Processing options")
-        panel.get_by_role("button", name=re.compile("My computer")).click()
-        panel.get_by_label("Computer", exact=True).select_option(DEVICE)
-        panel.get_by_label("Acceleration", exact=True).select_option("cpu")
-        assert panel.locator('option[value="gpu"]').is_disabled()
-        page.get_by_role("button", name="Calculate exact render quote").click()
-        page.get_by_text("0 cloud processing credits · Local", exact=True).wait_for()
-        page.get_by_role("button", name="Confirm & render video").click()
-        page.get_by_text(re.compile("Render queued")).wait_for()
-        payload = transport.render_payloads[-1]
-        assert (
-            payload["compute_target"] == "local"
-            and payload["hardware"] == "cpu"
-            and payload["device_id"] == DEVICE
-            and payload["max_credits"] == 0
-        ), payload
-        panel.get_by_role("button", name=re.compile("Online cloud")).click()
-        page.get_by_role("button", name="Calculate exact render quote").click()
-        page.get_by_text("36 credits", exact=True).wait_for()
-        panel.get_by_role("button", name=re.compile("My computer")).click()
-        assert page.get_by_role("button", name="Confirm & render video").count() == 0, (
-            "quote must be invalidated"
-        )
-        assert "device_id" not in transport.quote_queries[-1], transport.quote_queries[-1]
-        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+2")
-        page.goto(origin + "/#/new")
-        page.get_by_role("tab", name="Podcast", exact=True).wait_for()
-        assert page.get_by_role("tab", name="Scene animation", exact=True).count() == 0
-        assert page.get_by_role("tab", name="Music video", exact=True).count() == 1
-        assert page.get_by_role("tab").count() == 3
-        page.goto(origin + "/online#/processing")
-        page.get_by_role("heading", name="Processing & desktop apps").wait_for(timeout=15000)
-        assert not transport.native_connects, "Opening the workspace must not pair a device"
-        page.get_by_role("button", name="Connect this computer", exact=True).click()
-        page.get_by_role("button", name="Disconnect computer", exact=True).wait_for()
-        assert (
-            transport.native_connects
-            and transport.native_connects[-1]["access_token"] == auth_session["access_token"]
-        )
-        assert "refresh_token" not in transport.native_connects[-1]
-        assert len(transport.native_connects) == 1, "Pairing must follow one explicit user action"
-        assert page.get_by_label("Computer", exact=True).input_value() == DEVICE
-        assert not errors, errors
-        assert not transport.errors, transport.errors
-        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+2")
-        page.screenshot(path=str(OUT / f"compute-{args.browser}-{width}.png"), full_page=True)
-        results.append(
-            {
-                "width": width,
-                "local_zero_credit_render": True,
-                "local_payload_device": payload["device_id"],
-                "gpu_disabled_without_hardware": True,
-                "quote_invalidated_on_switch": True,
-                "generation_hidden": True,
-                "native_connection": True,
-                "javascript_errors": errors,
-            }
-        )
-        browser.close()
+        try:
+            page.goto(origin + "/#/music/editor/" + PROJECT, wait_until="domcontentloaded")
+            page.get_by_role("heading", name="Magnetic timeline").wait_for(timeout=15000)
+            panel = page.get_by_role("region", name="Processing options")
+            panel.get_by_role("button", name=re.compile("My computer")).click()
+            panel.get_by_label("Computer", exact=True).select_option(DEVICE)
+            panel.get_by_label("Acceleration", exact=True).select_option("cpu")
+            assert panel.locator('option[value="gpu"]').is_disabled()
+            page.get_by_role("button", name="Calculate exact render quote").click()
+            page.get_by_text("0 cloud processing credits · Local", exact=True).wait_for()
+            page.get_by_role("button", name="Confirm & render video").click()
+            page.get_by_text(re.compile("Render queued")).wait_for()
+            payload = transport.render_payloads[-1]
+            assert (
+                payload["compute_target"] == "local"
+                and payload["hardware"] == "cpu"
+                and payload["device_id"] == DEVICE
+                and payload["max_credits"] == 0
+            ), payload
+            panel.get_by_role("button", name=re.compile("Online cloud")).click()
+            page.get_by_role("button", name="Calculate exact render quote").click()
+            page.get_by_text("36 credits", exact=True).wait_for()
+            panel.get_by_role("button", name=re.compile("My computer")).click()
+            page.get_by_role("button", name="Confirm & render video").wait_for(state="hidden")
+            assert page.get_by_role("button", name="Confirm & render video").count() == 0, (
+                "quote must be invalidated"
+            )
+            assert "device_id" not in transport.quote_queries[-1], transport.quote_queries[-1]
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+2")
+            page.goto(origin + "/#/new")
+            page.get_by_role("tab", name="Podcast", exact=True).wait_for()
+            assert page.get_by_role("tab", name="Scene animation", exact=True).count() == 0
+            assert page.get_by_role("tab", name="Music video", exact=True).count() == 1
+            assert page.get_by_role("tab").count() == 3
+            page.goto(origin + "/online#/processing")
+            page.get_by_role("heading", name="Processing & desktop apps").wait_for(timeout=15000)
+            assert not transport.native_connects, "Opening the workspace must not pair a device"
+            page.get_by_role("button", name="Connect this computer", exact=True).click()
+            page.get_by_role("button", name="Disconnect computer", exact=True).wait_for()
+            assert (
+                transport.native_connects
+                and transport.native_connects[-1]["access_token"] == auth_session["access_token"]
+            )
+            assert "refresh_token" not in transport.native_connects[-1]
+            assert len(transport.native_connects) == 1, (
+                "Pairing must follow one explicit user action"
+            )
+            assert page.get_by_label("Computer", exact=True).input_value() == DEVICE
+            assert not errors, errors
+            assert not transport.errors, transport.errors
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+2")
+            page.screenshot(path=str(OUT / f"compute-{args.browser}-{width}.png"), full_page=True)
+            results.append(
+                {
+                    "width": width,
+                    "local_zero_credit_render": True,
+                    "local_payload_device": payload["device_id"],
+                    "gpu_disabled_without_hardware": True,
+                    "quote_invalidated_on_switch": True,
+                    "generation_hidden": True,
+                    "native_connection": True,
+                    "javascript_errors": errors,
+                }
+            )
+        except Exception:
+            # Synthetic account only: keep useful failure evidence without
+            # hiding the original exception or changing any assertion.
+            with contextlib.suppress(Exception):
+                page.screenshot(
+                    path=str(OUT / f"failed-{args.browser}-{width}.png"), full_page=True
+                )
+                (OUT / f"failed-{args.browser}-{width}.txt").write_text(
+                    page.locator("body").inner_text(), encoding="utf-8"
+                )
+            raise
+        finally:
+            with contextlib.suppress(Exception):
+                context.tracing.stop(path=str(OUT / f"trace-{args.browser}-{width}.zip"))
+            browser.close()
 server.shutdown()
 # This file exists only after both viewport runs finish their assertions.
 (OUT / "results.json").write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
