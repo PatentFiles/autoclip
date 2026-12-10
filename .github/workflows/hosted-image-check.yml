@@ -1,0 +1,227 @@
+name: Hosted service images
+
+# Build the deployable website, API and CPU worker without publishing images
+# or using any customer/provider credentials. Smoke checks have no network.
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/hosted-image-check.yml'
+      - '.dockerignore'
+      - 'docker/Dockerfile.web'
+      - 'docker/nginx.web.conf'
+      - 'cloud/**'
+      - 'backend/**'
+      - 'frontend/**'
+      - 'catalog/**'
+      - 'docs/**'
+      - 'pyproject.toml'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'README.md'
+      - 'LICENSE'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hosted-images-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  image:
+    name: Hosted ${{ matrix.service }} image
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: web
+            dockerfile: docker/Dockerfile.web
+            build_args: |
+              VITE_SUPABASE_URL=https://image-check.supabase.co
+              VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_image_check_only
+              VITE_CLOUD_API_URL=https://api.image-check.invalid
+              VITE_WEBSITE_URL=https://web.image-check.invalid
+          - service: api
+            dockerfile: cloud/Dockerfile
+            build_args: ''
+          - service: cpu
+            dockerfile: cloud/worker/Dockerfile.cpu
+            build_args: ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the service image locally
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          tags: autoclip-hosted-${{ matrix.service }}:ci
+          load: true
+          push: false
+          build-args: ${{ matrix.build_args }}
+          cache-from: type=gha,scope=autoclip-hosted-${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=autoclip-hosted-${{ matrix.service }}
+
+      - name: Check web liveness, SPA routes and static assets
+        if: matrix.service == 'web'
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --detach --network none --name autoclip-hosted-web autoclip-hosted-web:ci
+          python3 - <<'PY'
+          import json
+          import re
+          import subprocess
+          import time
+
+          def fetch(path, *, check=True):
+              return subprocess.run(
+                  ['docker', 'exec', 'autoclip-hosted-web', 'wget', '-S', '-O', '-',
+                   'http://127.0.0.1:8080' + path],
+                  capture_output=True, timeout=10, check=check,
+              )
+
+          for attempt in range(30):
+              response = fetch('/health', check=False)
+              if response.returncode == 0:
+                  break
+              time.sleep(0.5)
+          else:
+              raise AssertionError('The web image did not become live.')
+          assert json.loads(response.stdout) == {'status': 'ok', 'service': 'autoclip-web'}
+          page = fetch('/').stdout
+          assert b'<html' in page.lower()
+          assert fetch('/online/projects/image-smoke').stdout == page
+          assets = re.findall(rb'(?:src|href)="(/assets/[^"?#]+\.(?:js|css))"', page)
+          assert any(asset.endswith(b'.js') for asset in assets), 'No bundled application script'
+          for asset in assets:
+              content = fetch(asset.decode('ascii')).stdout
+              assert content and content != page, f'Invalid bundled asset: {asset!r}'
+          missing = fetch('/assets/this-file-does-not-exist.js', check=False)
+          assert missing.returncode != 0 and b'404' in missing.stderr
+          print('Web image: liveness, SPA fallback and bundled static assets passed.')
+          PY
+
+      - name: Check API imports and production lifespan with synthetic configuration
+        if: matrix.service == 'api'
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --network none -i --entrypoint python autoclip-hosted-api:ci - <<'PY'
+          import asyncio
+          import base64
+          import os
+
+          # These values cannot reach an external service. A successful import
+          # and configuration check does not imply a production DB is ready.
+          os.environ.update({
+              'AUTOCLIP_ENV': 'production',
+              'SUPABASE_URL': 'https://image-check.supabase.co',
+              'SUPABASE_PUBLISHABLE_KEY': 'sb_publishable_image_check_only',
+              'SUPABASE_SERVER_KEY': 'sb_secret_image_check_only',
+              'DATABASE_URL': 'postgresql://qa:synthetic@127.0.0.1:1/autoclip?sslmode=require',
+              'WEB_ORIGIN': 'https://web.image-check.invalid',
+              'CLOUD_API_PUBLIC_URL': 'https://api.image-check.invalid',
+              'CREDENTIAL_KEK': base64.urlsafe_b64encode(b'X' * 32).decode(),
+              'ENFORCE_UNIT_ECONOMICS': '1',
+              'TARGET_GROSS_MARGIN': '0.60',
+              'AUTOCLIP_EDITING_BACKEND': 'cpu',
+              'AUTOCLIP_CPU_WORKER_ENABLED': '1',
+              'AUTOCLIP_CPU_WORKER_TOKEN': 'accpu_' + 'image-check-only-' * 4,
+              'AUTOCLIP_ENABLE_GENERATION': '0',
+          })
+          from fastapi import HTTPException
+          from cloud.operations import require_deployment_configuration
+
+          try:
+              require_deployment_configuration({'AUTOCLIP_ENV': 'production'})
+          except RuntimeError:
+              pass
+          else:
+              raise AssertionError('An unconfigured production API must fail closed.')
+          require_deployment_configuration()
+          from cloud.app import app, health, readiness
+
+          async def smoke():
+              async with app.router.lifespan_context(app):
+                  assert health() == {'status': 'ok', 'service': 'autoclip-cloud'}
+                  paths = app.openapi()['paths']
+                  assert '/v1/compute' in paths and '/internal/compute/claim' in paths
+                  try:
+                      readiness()
+                  except HTTPException as exc:
+                      assert exc.status_code == 503
+                      assert exc.detail == 'Database dependency is unavailable.'
+                  else:
+                      raise AssertionError('No database is running: readiness must remain 503.')
+
+          asyncio.run(smoke())
+          print('API image: imports and production lifespan passed; DB readiness correctly 503.')
+          PY
+
+      - name: Check CPU renderer imports, scoped configuration and media dependencies
+        if: matrix.service == 'cpu'
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --network none -i --entrypoint python autoclip-hosted-cpu:ci - <<'PY'
+          import importlib
+          import json
+          import os
+          import subprocess
+          import tempfile
+          from pathlib import Path
+
+          # Import native media libraries without downloading models, polling
+          # the queue, transcribing customer media or invoking any provider.
+          for module in (
+              'cv2', 'ctranslate2', 'faster_whisper', 'mediapipe',
+              'autoclip.pipeline.runner', 'autoclip.pipeline.podcast_production',
+              'cloud.music_video', 'cloud.worker.handler', 'cloud.worker.studio',
+              'cloud.worker.production',
+          ):
+              importlib.import_module(module)
+          from cloud.cpu_worker import FORBIDDEN_SECRETS, configuration
+
+          assert not any(os.environ.get(name) for name in FORBIDDEN_SECRETS)
+          config = configuration({
+              'AUTOCLIP_API_ORIGIN': 'https://api.image-check.invalid',
+              'SUPABASE_URL': 'https://image-check.supabase.co',
+              'AUTOCLIP_CPU_WORKER_TOKEN': 'accpu_' + 'image-check-only-' * 4,
+          })
+          assert config.api_origin == 'https://api.image-check.invalid'
+          assert os.environ['AUTOCLIP_COMPUTE_HARDWARE'] == 'cpu'
+          assert os.environ['AUTOCLIP_WORKER_DIALOGUE_MODE'] == 'transcript'
+          assert os.environ['AUTOCLIP_ENABLE_GENERATION'] == '0'
+          assert not os.environ.get('AUTOCLIP_WORKER_SPEECH_PROVIDER')
+          cache = Path(os.environ['HF_HOME'])
+          cache.mkdir(parents=True, exist_ok=True)
+          with tempfile.TemporaryFile(dir=cache) as probe:
+              probe.write(b'writable-model-cache')
+          filters = subprocess.check_output(['ffmpeg', '-hide_banner', '-filters'], text=True)
+          assert ' ass ' in filters and ' xfade ' in filters and ' loudnorm ' in filters
+          with tempfile.TemporaryDirectory() as folder:
+              target = Path(folder) / 'smoke.mp4'
+              subprocess.run([
+                  'ffmpeg', '-hide_banner', '-loglevel', 'error', '-y',
+                  '-f', 'lavfi', '-i', 'testsrc2=size=64x64:rate=10:duration=0.2',
+                  '-an', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', str(target),
+              ], check=True, timeout=30)
+              media = json.loads(subprocess.check_output([
+                  'ffprobe', '-v', 'error', '-show_streams', '-of', 'json', str(target),
+              ], text=True, timeout=10))
+              assert any(s.get('codec_name') == 'h264' for s in media['streams'])
+          print('CPU image: scoped config, native imports, cache and CPU encode passed.')
+          PY
+
+      - name: Report web logs and remove its smoke container
+        if: always() && matrix.service == 'web'
+        shell: bash
+        run: |
+          docker logs autoclip-hosted-web || true
+          docker rm --force autoclip-hosted-web || true

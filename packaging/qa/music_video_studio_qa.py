@@ -17,6 +17,8 @@ import threading
 import time
 import uuid
 import wave
+from email import policy
+from email.parser import BytesParser
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -173,12 +175,13 @@ class MusicTransport:
                     {"document": self.timeline, "revision": self.revision} if self.timeline else []
                 )
             elif path == "/storage/v1/object/sign/autoclip-media":
-                # Signed URL presentation only. Video playback is allowed to
-                # request original local bytes via the fixture origin.
+                # Storage returns a path relative to /storage/v1. The SDK
+                # prefixes its own base URL; an absolute URL here becomes a
+                # malformed /storage/v1https://... preview request.
                 files = data.get("paths", [])
                 response = [
                     {
-                        "signedURL": "https://autoclipqa.supabase.co/qa-media/" + x,
+                        "signedURL": "/object/sign/autoclip-media/" + x + "?token=qa-only",
                         "path": x,
                         "error": None,
                     }
@@ -186,13 +189,24 @@ class MusicTransport:
                 ]
             elif path.startswith("/storage/v1/object/upload/sign/autoclip-media/"):
                 key = path.split("autoclip-media/", 1)[1]
-                self.uploads[key] = req.post_data_buffer or b""
+                uploaded = req.post_data_buffer or b""
+                content_type = req.headers.get("content-type", "")
+                if content_type.startswith("multipart/form-data"):
+                    # The browser SDK wraps File objects with cache-control in
+                    # multipart data. Store the file part, not its MIME envelope.
+                    message = BytesParser(policy=policy.default).parsebytes(
+                        ("Content-Type: " + content_type + "\r\n\r\n").encode() + uploaded
+                    )
+                    files = [part for part in message.iter_parts() if part.get_filename()]
+                    assert len(files) == 1, "Each signed upload must contain one media file"
+                    uploaded = files[0].get_payload(decode=True)
+                self.uploads[key] = uploaded
                 response = {"Key": "autoclip-media/" + key}
-            elif path.startswith("/qa-media/"):
+            elif path.startswith("/storage/v1/object/sign/autoclip-media/"):
                 # Native media controls parse these previews. Empty/fake file
                 # bodies leave duration non-finite and trigger WebKit's native
                 # Duration formatter. Serve the actual valid upload bytes.
-                key = unquote(path.removeprefix("/qa-media/"))
+                key = unquote(path.removeprefix("/storage/v1/object/sign/autoclip-media/"))
                 audio = Path(key).suffix.lower() == ".wav"
                 body = self.uploads.get(key) or (master_wav() if audio else CAMERA_MP4)
                 headers = {
@@ -217,6 +231,10 @@ class MusicTransport:
                     body=body,
                 )
                 return
+            elif path.startswith("/storage/"):
+                status = 404
+                self.errors.append("Unexpected storage request " + path)
+                response = {"detail": "Unimplemented QA storage route"}
         elif url.hostname == "cloud.test":
             if path == "/v1/compute":
                 response = {
@@ -408,10 +426,29 @@ def run(engine="chromium", width=390, offline=False):
             else:
                 try:
                     page.get_by_label("Choose master song").wait_for(timeout=8000)
+                    # Exercise the signed URL all the way through the real SDK
+                    # and native decoder, rather than accepting a JSON response
+                    # accidentally masquerading as a media preview.
+                    page.wait_for_function(
+                        """() => {
+                          const audio = document.querySelector('.mv-audio');
+                          return audio && audio.readyState >= 1 &&
+                            Number.isFinite(audio.duration) && Math.abs(audio.duration - 4) < .05;
+                        }""",
+                        timeout=8000,
+                    )
                 except Exception:
                     print("ALERT_DEBUG", page.locator("[role=alert]").all_inner_texts(), flush=True)
                     print("UI_DEBUG", page.locator("body").inner_text()[:950], flush=True)
                     print("NETWORK_DEBUG", transport.events[-30:], transport.errors, flush=True)
+                    print(
+                        "MEDIA_DEBUG",
+                        page.locator("audio,video").evaluate_all(
+                            """els => els.map(el => ({src:el.currentSrc, duration:el.duration,
+                              readyState:el.readyState, error:el.error?.message}))"""
+                        ),
+                        flush=True,
+                    )
                     raise
                 page.get_by_role("button", name="+ Add videos / mass upload").click()
                 page.get_by_role("dialog", name="Add video footage").wait_for()
