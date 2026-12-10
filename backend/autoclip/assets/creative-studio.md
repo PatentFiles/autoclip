@@ -12,23 +12,23 @@ Start a session and add the camera and mic recordings. The primary recording set
 
 Choose the silence and camera-cut settings, then render. Play the finished video, download it, or use it as the source of a highlights project. Audio-only sessions export an M4A and an audio-only timeline. The OpenTimelineIO file contains the edit decisions and references the local source recordings. Keep the originals alongside the edit if you take it to another workstation.
 
-## Scene animation
+## Music video arrangement
 
-Open **New project ? Scene animation ? Generate animation**. Upload a source or select a scene already in the library. Choose your time range, style, and model. Describe the characters, materials, colors and setting you want to see. Wan VACE samples new video frames using the source movement as a visual guide. A new performance, character design, or small prop can differ from the source. The final edit uses the source soundtrack. The separate **Frame effects** tool applies a local effect to the existing video.
+Open **Connected workspace → Music video**. Upload the finished song and your existing footage, label camera takes, and choose an editing style. The song sets the master clock. AutoClip detects beats, arranges real video clips, applies transitions, and offers individual shot color adjustments. Review the timeline before exporting. It does not generate new video frames.
 
-**Render setup** shows the GPU, its memory, and what each model requires. Install current ComfyUI and start it on this machine on port 8188. Pick the existing ComfyUI models folder in AutoClip to download a verified model bundle. Model weights are optional, can be large, and are shared between workflows. The app offers direct file links and checks named nodes and weights before rendering.
+## Processing on your computer or online
 
-Wan2.1 T2V 1.3B's reference workflow uses 8.19 GB VRAM. ComfyUI's native offloaded Wan2.2 5B workflow targets 8 GB; Wan's upstream 5B example uses 24 GB. VACE has no published universal VRAM threshold. Resolution, shot length, precision, free memory, and offloading determine whether a render fits. The model download size shown in AutoClip is disk space.
+The Windows and Mac applications open the same account and projects as the website. In **Processing & desktop apps**, explicitly connect this computer, then select it on a clip, podcast or music video export. Choose **CPU**, **Auto**, or an available hardware encoder. Auto selects acceleration only after an actual encoder check; CPU requires no GPU. Leave the desktop application running while it processes its assigned job.
 
-**Higgsfield** is an optional paid engine. Create API credentials at https://open.higgsfield.ai/api-keys and save the ID and secret on this computer. Selecting cloud video edits sends only the muted selected footage and prompt. Your original audio is mixed locally. Review the estimated USD cost before confirming. Available credits and provider model access are checked upon submission. A canceled remote request can already have incurred charges. Check the Higgsfield request dashboard if an acknowledgement is interrupted.
+The connected workspace uploads media to private account storage and syncs the finished output. Local rendering uses no cloud processing credits; subscription feature and storage limits still apply. Selecting **Cloud** runs the job on the hosted editing worker and shows the credit quote before submission. A disconnected computer cannot process a job until it is connected again.
 
-## Music video
+The separate local workspace remains available for its existing local clips and podcasts. Connected music projects currently need an internet connection to sync sources, edit plans, and results.
 
-Open **New project ? Music video**. Bring in a song, choose a look and framing, and describe the artist, location and visual concept. Creating a storyboard runs locally, including beat and section analysis. Review the shot timing and edit prompts before generation. Try a shot first to judge the look. The renderer creates new video for each shot and assembles the finished soundtrack and picture at 24 fps. Completed shots can be reused when rendering resumes. Download the finished MP4 or save it to the clip library. The cloud text-to-video engine receives the shot descriptions. The song stays on this computer.
+AI video generation is a separate optional feature, disabled for this editing launch. RunPod-hosted models and Higgsfield are separate provider integrations and are not needed to arrange existing footage.
 
 ## Thumbnails
 
-Open **Thumbnails**, select a suggested frame or scrub to an exact moment, then choose an original or styled picture and add an optional headline. Export the JPEG and choose it as cover artwork when preparing a release.
+Use the thumbnail option within a project, select a suggested frame or scrub to an exact moment, then choose an original or styled picture and add an optional headline. Export the JPEG and choose it as cover artwork when preparing a release.
 
 ## Duplicate review
 

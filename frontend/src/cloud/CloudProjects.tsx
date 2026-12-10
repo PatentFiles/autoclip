@@ -9,6 +9,7 @@ import {useWorkspace} from '../workspace'
 import type {TrackInfo,PodcastSetup} from './CloudPodcastCreatorV2'
 import {ProjectThumbnailPicker} from './ProjectThumbnailPicker'
 import './studio-media.css'
+import { ProcessingPanel, useCompute, computeQuery, computeBody, generationEnabled } from './Compute'
 
 export type StudioProject={
   id:string;title:string;kind:'clips'|'podcast'|'video'|'music'|'thumbnail';
@@ -45,7 +46,7 @@ export function CloudProjectsPage(){
   }
   const filtered=projects.filter(p=>p.archived===archived&&p.title.toLowerCase().includes(search.trim().toLowerCase()))
   return <div className="studio-page ac-feature-page ac-project-library ac-wide-library">
-    <header className="ac-page-heading"><div><h1>My projects</h1><p>Reopen podcasts, short clips, scene animations and music videos. Covers live inside each project.</p></div>
+    <header className="ac-page-heading"><div><h1>My projects</h1><p>Reopen podcasts, short clips and music video arrangements. Covers live inside each project.</p></div>
       <Link className="btn btn-primary" to="/new">+ New project</Link></header>
     <div className="wc-buttons"><button className="btn btn-ghost" onClick={()=>setArchived(v=>!v)}>
       {archived?'Show active projects':'Archived projects'}</button></div>
@@ -72,6 +73,8 @@ export function CloudProjectsPage(){
 }
 export function CloudProjectDetails(){
   const {projectId}=useParams(),session=useCloudSession(),db=cloudDatabase()
+  const compute=useCompute()
+  const computeKey=computeQuery(compute.selection)
   const {balance}=useCloudBalance(session)
   const [project,setProject]=useState<StudioProject|null>(null)
   const [recordings,setRecordings]=useState<TrackInfo[]>([])
@@ -86,6 +89,7 @@ export function CloudProjectDetails(){
   const [error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false)
   const [loading,setLoading]=useState(true)
   const requestId=useRef('')
+  useEffect(()=>{setQuote(null);requestId.current=''},[computeKey])
   const tier=balance?.paid_until&&new Date(balance.paid_until).getTime()>Date.now()?balance.tier:'free'
   const pro=['pro','business','enterprise_launch','enterprise_agency','enterprise_network'].includes(tier)
   const load=useCallback(async()=>{
@@ -165,7 +169,7 @@ export function CloudProjectDetails(){
         project?.kind==='video'?'/scene/quote':'/quote'
       const answer=await call<{
         credits:number;base?:number;multicam_surcharge?:number;max_clips?:number;source_seconds?:number
-      }>(session,'/v1/studio/projects/'+projectId+suffix)
+      }>(session,'/v1/studio/projects/'+projectId+suffix+(project?.kind==='video'?'':'?'+computeKey))
       setQuote({credits:answer.credits,base:answer.base??answer.credits,
         multicam_surcharge:answer.multicam_surcharge??0,
         max_clips:answer.max_clips,source_seconds:answer.source_seconds})
@@ -181,7 +185,8 @@ export function CloudProjectDetails(){
       const res=await call<{job_id:string;status:string}>(
         session,'/v1/studio/projects/'+projectId+suffix,'POST',
         {request_id:requestId.current|| (requestId.current=crypto.randomUUID()),
-          max_credits:quote.credits,use_pro_timeline:timeline})
+          max_credits:quote.credits,use_pro_timeline:timeline,
+          ...(project?.kind==='video'?{}:computeBody(compute.selection))})
       setNotice('Media processing '+res.status+'. Job '+res.job_id+
         '. You can reopen this project to watch progress.')
       // A confirmed successful submission gets a fresh ID for the NEXT job.
@@ -248,10 +253,10 @@ export function CloudProjectDetails(){
     {project.kind==='podcast'&&!hasEpisode&&<section className="ac-panel ac-form"><h2>Continue podcast setup</h2>
       <p>Finish uploading and assigning cameras and microphones before creating this episode.</p>
       <Link className="btn btn-primary" to={'/new?mode=podcast&draft='+project.id}>Resume camera / mic setup</Link></section>}
-    {(project.kind==='podcast'||project.kind==='clips'||project.kind==='video')&&<section className="ac-panel ac-form">
-      <h2>{project.kind==='podcast'?'Generate the finished episode':
+    {(project.kind==='podcast'||project.kind==='clips'||(project.kind==='video'&&generationEnabled))&&<section className="ac-panel ac-form">
+      <h2>{project.kind==='podcast'?'Create the finished episode':
         project.kind==='video'?'Animate your source video with Wan':
-        project.settings.source_project?'Generate clips from this podcast':'Generate clips from source media'}</h2>
+        project.settings.source_project?'Create clips from this podcast':'Create clips from source media'}</h2>
       <p>{project.kind==='podcast'?
         'Keep the full podcast for publishing. Automatically remove silence and switch between active speakers.':
         project.kind==='video'?
@@ -259,12 +264,13 @@ export function CloudProjectDetails(){
         project.settings.source_project?
         'Clip the completed podcast directly without uploading another copy of the large recording.':
         'Find and render individual short-form highlights from this video or YouTube source.'}</p>
+      {project.kind!=='video'&&<ProcessingPanel disabled={busy}/>}
       <div className="wc-buttons">
-        <button className="btn btn-primary" disabled={!configured||busy||(project.kind==='podcast'&&(!hasEpisode||!recordings.length))}
+        <button className="btn btn-primary" disabled={!configured||busy||(project.kind!=='video'&&!compute.ready)||(project.kind==='podcast'&&(!hasEpisode||!recordings.length))}
           onClick={()=>{void price()}}>{busy?'Checking…':'Get processing quote'}</button>
         {done&&pro&&<Link to={'/projects/'+project.id+'/edit'} className="btn btn-ghost">Refine edit in Pro timeline</Link>}
       </div>
-      {quote&&<div className="ac-render-price"><div><strong>{quote.credits.toLocaleString()} credits</strong>
+      {quote&&<div className="ac-render-price"><div><strong>{quote.credits.toLocaleString()} {project.kind!=='video'&&compute.selection.compute_target==='local'?'cloud processing credits · Local':'credits'}</strong>
         {project.kind==='clips'?
           <small>Up to {quote.max_clips||1} real highlight candidates.
             Unused clip surcharges are released when a source yields fewer moments.
@@ -274,13 +280,14 @@ export function CloudProjectDetails(){
             Nothing is reserved until you confirm.</small>:
           <small>Base {quote.base} + extra camera/microphone charge {quote.multicam_surcharge}</small>}</div>
         <button className="btn btn-primary" disabled={busy||(balance?.credits_available??0)<quote.credits}
-          onClick={()=>{void render(false)}}>{project.kind==='clips'?'Confirm & generate clips':
+          onClick={()=>{void render(false)}}>{project.kind==='clips'?'Confirm & create clips':
             project.kind==='video'?'Confirm & animate scene':'Confirm & render episode'}</button>
         {(balance?.credits_available??0)<quote.credits&&<Link to="/billing">Add credits</Link>}
       </div>}
       {project.kind==='podcast'&&!hasEpisode&&<p className="ac-muted">This is a saved draft. Return to New project to finish the episode information.</p>}
-      {!configured&&<p className="ac-muted">The hosted API and RunPod worker must be deployed to process this project.</p>}
+      {!configured&&<p className="ac-muted">Online processing is temporarily unavailable. Your saved project remains in your account.</p>}
     </section>}
+    {project.kind==='video'&&!generationEnabled&&<section className="ac-panel ac-form"><h2>Scene generation is not available yet</h2><p>Your saved scene is preserved. The current studio supports podcast editing, clipping and arranging existing footage into music videos.</p></section>}
     {project.kind!=='thumbnail'&&<section className="ac-panel ac-form"><h2>Project thumbnail (optional)</h2>
       <ProjectThumbnailPicker projectId={project.id} hasVideo={done}/></section>}
     <MediaPicker profileId={project.profile_id||undefined} mix={{
@@ -291,7 +298,7 @@ export function CloudProjectDetails(){
       <p>Reopen your independent camera tracks, master song, adaptive grading, lyrics, and editable edit timeline before rendering.</p>
       <div className="wc-buttons"><Link className="btn btn-primary"
         to={'/new?mode=music&draft='+project.id}>Open Music Video Studio</Link></div>
-      {!configured&&<p className="ac-muted">Saved edits are available; real rendering requires the deployed music worker and a measured GPU cost.</p>}
+      {!configured&&<p className="ac-muted">Your saved edits remain available while the processing connection is restored.</p>}
     </section>}
     {notice&&<p role="status">{notice}</p>}{error&&<p role="alert">{error}</p>}
   </div>

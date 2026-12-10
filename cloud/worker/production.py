@@ -28,7 +28,10 @@ def finish(body, folder, selection, download):
             continue
         item = selection[kind]
         if kind == "music" and item.get("builtin_id"):
-            from music import worker_file
+            if __package__:
+                from ..music import worker_file
+            else:
+                from music import worker_file
 
             assets[kind] = worker_file(item["builtin_id"])
             continue

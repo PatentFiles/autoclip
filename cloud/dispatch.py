@@ -24,10 +24,13 @@ def claim():
             "status='submitting' and updated_at<now()-interval '20 minutes'"
         )
         row = db.execute(
-            "select * from public.autoclip_jobs where status='queued' or\n                "
+            "select * from public.autoclip_jobs where "
+            "coalesce(payload->>'compute_target','cloud')<>'local' and "
+            "coalesce(payload->>'_editing_backend','runpod')<>'cpu' and (status='queued' "
+            "or\n                "
             "          (status='running' and (poll_lease_until is null or "
             "poll_lease_until<now()) and updated_at<now()-interval '15 seconds')\n        "
-            "                  order by updated_at limit 1 for update skip locked"
+            "                  ) order by updated_at limit 1 for update skip locked"
         ).fetchone()
         if not row:
             return None

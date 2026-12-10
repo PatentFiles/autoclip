@@ -4,6 +4,7 @@ import {auth,call,configured} from './client'
 import {cloudDatabase,useCloudSession} from './CloudData'
 import {ProjectThumbnailPicker} from './ProjectThumbnailPicker'
 import './music-video-studio.css'
+import { ProcessingPanel, useCompute, computeQuery, computeBody } from './Compute'
 
 type Source={
   id:string;name:string;media_type:'audio'|'video';duration_seconds:number;
@@ -88,6 +89,8 @@ function filterCss(grade:Grade){
 
 export function CloudMusicVideoStudio({editorOnly=false}:{editorOnly?:boolean}){
   const session=useCloudSession(),db=cloudDatabase()
+  const compute=useCompute()
+  const computeKey=computeQuery(compute.selection)
   const [params,setParams]=useSearchParams()
   const navigate=useNavigate()
   const {projectId:routeProjectId}=useParams()
@@ -116,6 +119,7 @@ export function CloudMusicVideoStudio({editorOnly=false}:{editorOnly?:boolean}){
   const [codec,setCodec]=useState('h264')
   const [quote,setQuote]=useState<Quote|null>(null)
   const [pendingId,setPendingId]=useState('')
+  useEffect(()=>{setQuote(null);setPendingId('')},[computeKey])
   const [busy,setBusy]=useState('')
   const [analysisProgress,setAnalysisProgress]=useState(-1)
   const [analysisPhase,setAnalysisPhase]=useState('')
@@ -316,7 +320,7 @@ export function CloudMusicVideoStudio({editorOnly=false}:{editorOnly?:boolean}){
     setBusy('plan');setError('');setNotice('');setQuote(null)
     setAnalysisProgress(0);setAnalysisPhase('Preparing source media and instructions')
     try{
-      if(doc&&!window.confirm('Regenerating will replace your existing manual edits. Continue?')){
+      if(doc&&!window.confirm('Rebuilding the automatic edit will replace your existing manual edits. Continue?')){
         setAnalysisProgress(-1);return
       }
       setAnalysisProgress(10);setAnalysisPhase('Analyzing beats, source footage, and shot timing')
@@ -421,13 +425,13 @@ export function CloudMusicVideoStudio({editorOnly=false}:{editorOnly?:boolean}){
     setBusy('quote');setError('')
     try{
       const query=new URLSearchParams({
-        resolution,aspect,codec,format:outputFormat,
+        resolution,aspect,codec,format:outputFormat,...computeBody(compute.selection),
       })
       const result=await call<Quote>(session,
         '/v1/studio/projects/'+projectId+'/music/quote?'+query)
       setQuote(result)
       setNotice(result.available?'Review the quote below before approving rendering.':
-        'Editing is available. This resolution cannot be billed until a benchmarked GPU worker is configured.')
+        'Your edit is saved. This output is currently unavailable on the selected processing option.')
     }catch(e){setError(e instanceof Error?e.message:String(e))}
     finally{setBusy('')}
   }
@@ -440,7 +444,7 @@ export function CloudMusicVideoStudio({editorOnly=false}:{editorOnly?:boolean}){
       const result=await call<{job_id:string;credits:number;status:string}>(
         session,'/v1/studio/projects/'+projectId+'/music/render','POST',{
           request_id:id,revision,max_credits:quote.total,
-          resolution,codec,format:outputFormat,aspect,
+          resolution,codec,format:outputFormat,aspect,...computeBody(compute.selection),
         })
       setPendingId('')
       setQuote(null)
@@ -470,8 +474,8 @@ export function CloudMusicVideoStudio({editorOnly=false}:{editorOnly?:boolean}){
     <header className="mv-top">
       <div><span className="mv-eyebrow">CREATIVE STUDIO / MUSIC VIDEO</span>
         <h1>{editorOnly?(title||'Music video editor'):'Create your music video'}</h1>
-        <p>{editorOnly?'Review your AI-generated cut, drag clips to reorder, trim cuts, refine color, and export.':
-          'Add your finished song and footage. Choose an editing style, then let the AI build the first cut.'}</p></div>
+        <p>{editorOnly?'Review your arranged footage, drag clips to reorder, trim cuts, refine color, and export.':
+          'Add your finished song and footage. Choose an editing style, then build the first cut from your footage.'}</p></div>
       <div className="mv-top-actions">
         {editorOnly?<Link className="btn btn-ghost" to={'/new?mode=music&draft='+projectId}>
           ← Creative setup</Link>:<button className="btn btn-ghost" disabled={!!busy||!!projectId}
@@ -488,7 +492,7 @@ export function CloudMusicVideoStudio({editorOnly=false}:{editorOnly?:boolean}){
     {(error||notice)&&<div className={'mv-feedback '+(error?'mv-error':'')}
       role={error?'alert':'status'}>{error||notice}</div>}
     {editorOnly&&!doc&&<div className="mv-feedback" role="status">Loading the saved edit.
-      If this project does not have an AI-generated timeline yet, return to
+      If this project does not have an arranged timeline yet, return to
       <Link to={'/new?mode=music&draft='+projectId}> Creative setup</Link> and create one.</div>}
     <div className="mv-layout">
       <aside className="mv-panel mv-assets">
@@ -547,7 +551,7 @@ export function CloudMusicVideoStudio({editorOnly=false}:{editorOnly?:boolean}){
       </aside>
       <main className="mv-main">
         <section className="mv-panel mv-director">
-          <div className="mv-section-head"><h2>AI creative director</h2>
+          <div className="mv-section-head"><h2>Editing direction</h2>
             <span>Beat + scene analysis</span></div>
           <div className="mv-director-grid">
             <label className="mv-field">Color direction
@@ -562,7 +566,7 @@ export function CloudMusicVideoStudio({editorOnly=false}:{editorOnly?:boolean}){
                   onClick={()=>setIntensityInfo(value=>!value)}>i</button>
               </div>
               {intensityInfo&&<p id="mv-intensity-help" className="mv-info-text">
-                Editing intensity determines how often the AI changes shots in sync with the beat.
+                Editing intensity determines how often the automatic edit changes shots in sync with the beat.
                 0.6× means longer, calmer shots; 1.0× is balanced; 1.6× means quicker,
                 more energetic cuts. It doesn't speed up the music or require every take.
               </p>}
@@ -579,7 +583,7 @@ export function CloudMusicVideoStudio({editorOnly=false}:{editorOnly?:boolean}){
               Untimed lyrics won't be invented or charged as captions.</small></label>}
           <div className="mv-actions"><button type="button" className="btn btn-primary"
             disabled={!canPlan} onClick={()=>{void plan()}}>
-            {busy==='plan'?'Analyzing actual footage…':doc?'Regenerate automatic edit':'Analyze & create edit'}
+            {busy==='plan'?'Analyzing actual footage…':doc?'Rebuild automatic edit':'Analyze & create edit'}
           </button>
           {doc&&<span className="mv-muted">{doc.shots.length} shots ·
             {doc.beat_analysis.bpm?(' '+doc.beat_analysis.bpm+' BPM detected'):' Beat alignment uncertain'}
@@ -621,7 +625,7 @@ export function CloudMusicVideoStudio({editorOnly=false}:{editorOnly?:boolean}){
                 playsInline muted preload="auto" aria-label="Preview selected camera take"
                 style={{filter:filterCss(activeShot.grade)}}/>:
               <div className="mv-preview-empty"><strong>YOUR EDIT STARTS HERE</strong>
-                <p>Upload a finished song and camera footage, then generate a complete cut.</p></div>}
+                <p>Upload a finished song and camera footage, then arrange them into a complete cut.</p></div>}
             {doc?.captions_enabled&&doc.captions.find(c=>c.start<=time&&time<c.end)&&
               <div className="mv-preview-caption">
                 {doc.captions.find(c=>c.start<=time&&time<c.end)?.text}</div>}
@@ -786,6 +790,7 @@ export function CloudMusicVideoStudio({editorOnly=false}:{editorOnly?:boolean}){
         <div className="mv-export">
           <div className="mv-section-head"><h2>Render & export</h2>
             <span>Review cost first</span></div>
+          <ProcessingPanel disabled={!!busy}/>
           <label className="mv-field">Resolution
             <select value={resolution} onChange={e=>{setResolution(e.target.value);setQuote(null)}}>
               {RESOLUTIONS.map(r=><option key={r[0]} value={r[0]}>{r[1]}</option>)}
@@ -799,25 +804,22 @@ export function CloudMusicVideoStudio({editorOnly=false}:{editorOnly?:boolean}){
               {codecOptions.map(c=><option key={c} value={c}>{c==='vp9'?'WebM · VP9':
                 c==='hevc'?'MP4 · HEVC / H.265':'MP4 · H.264'}</option>)}
             </select></label>
-          <button className="btn btn-ghost mv-wide" disabled={!doc||dirty||!!busy}
+          <button className="btn btn-ghost mv-wide" disabled={!doc||dirty||!!busy||!compute.ready}
             onClick={()=>{void getQuote()}}>
             {busy==='quote'?'Calculating…':'Calculate exact render quote'}</button>
           {dirty&&<p className="mv-muted">Save your timeline before requesting a new quote.</p>}
           {quote&&<div className="mv-quote">
-            <strong>{quote.total.toLocaleString()} credits</strong>
-            <small>{quote.width} × {quote.height} · {quote.minutes} billed minute(s)</small>
+            <strong>{quote.total.toLocaleString()} {compute.selection.compute_target==='local'?'cloud processing credits · Local':'credits'}</strong>
+            <small>{quote.width} × {quote.height} · {quote.minutes} minute(s)</small>
             <dl><div><dt>Encoding / rendering</dt><dd>{quote.render}</dd></div>
               <div><dt>Per-shot color</dt><dd>{quote.shot_grading}</dd></div>
               <div><dt>Timed lyrics</dt><dd>{quote.lyric_captions}</dd></div>
               <div><dt>Dense edits</dt><dd>{quote.dense_editing}</dd></div></dl>
             <button className="btn btn-primary mv-wide" disabled={!quote.available||!!busy}
               onClick={()=>{void render()}}>Confirm & render video</button>
-            {!quote.available&&<p className="mv-muted">This output isn't enabled until its real
-              GPU cost is measured and the worker meets the profitability gate.
-              Your edit can still be saved.</p>}
+            {!quote.available&&<p className="mv-muted">This output is unavailable on the selected processing option. Choose another output or connected computer. Your edit can still be saved.</p>}
           </div>}
-          {!configured&&<p className="mv-muted">Signed cloud uploads and final rendering require
-            the deployed AutoClip API. No credits are charged while editing.</p>}
+          {!configured&&<p className="mv-muted">The processing connection is temporarily unavailable. No credits are charged while editing.</p>}
         </div>
       </aside>
     </div>
@@ -828,8 +830,8 @@ export function CloudMusicVideoStudio({editorOnly=false}:{editorOnly?:boolean}){
           <button type="button" className="mv-modal-close" aria-label="Close upload window"
             disabled={!!busy||extracting} onClick={()=>setUploadOpen(false)}>×</button></div>
         <p className="mv-muted">Label shots Clip 1, Clip 2, Clip 3, etc. For multiple recordings
-          of the same shot, assign the same clip number to each take. The AI can pick the best
-          version, or use sections from different takes in the final edit. You can adjust
+          of the same shot, assign the same clip number to each take. The automatic edit can select
+          a version or use sections from different takes in the final edit. You can adjust
           shot selections on the timeline afterwards.</p>
         <div className="mv-modal-options">
           <button type="button" className="btn btn-ghost" disabled={!!busy||extracting}

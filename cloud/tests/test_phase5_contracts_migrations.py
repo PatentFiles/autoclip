@@ -37,11 +37,17 @@ def test_all_hosted_api_routes_have_declared_auth_contracts():
     assert len(routes) >= 40
     public = set()
     for method, path, endpoint in routes:
+        if path.startswith("/internal/compute/"):
+            assert method == "post"
+            assert endpoint.get("security") == [{"CloudWorkerToken": []}]
+            continue
         if not path.startswith("/v1/"):
             assert (method, path) in (("get", "/health"), ("get", "/ready"))
             continue
         if endpoint.get("security"):
-            assert endpoint["security"][0] == {"HTTPBearer": []}
+            worker_route = path.startswith("/v1/compute/devices/{device_id}/") and method == "post"
+            expected = "DesktopWorkerToken" if worker_route else "HTTPBearer"
+            assert endpoint["security"][0] == {expected: []}
         else:
             public.add((method, path))
     assert public == PUBLIC_CLOUD_ROUTES

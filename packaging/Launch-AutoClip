@@ -10,7 +10,7 @@ fail() {
 }
 if [ ! -x "$PY" ]; then fail "Run Install-AutoClip.command first."; fi
 if curl -fsS --max-time 3 "$BASE/api/health" 2>/dev/null | "$PY" -c 'import json,sys; sys.exit(json.load(sys.stdin).get("edition") != "creator-studio-v8")' 2>/dev/null; then
-  open "$BASE"
+  open "$BASE/online"
   exit
 fi
 if nc -z 127.0.0.1 8000; then fail "Port 8000 is in use. Close the older AutoClip server or the app using that port and open AutoClip again."; fi
@@ -22,7 +22,7 @@ server=$!
 trap 'kill "$server" 2>/dev/null || true' EXIT
 for _ in $(seq 1 60); do
   if curl -fsS --max-time 2 "$BASE/api/health" >/dev/null 2>&1; then
-    open "$BASE"
+    open "$BASE/online"
     wait "$server"
     exit
   fi

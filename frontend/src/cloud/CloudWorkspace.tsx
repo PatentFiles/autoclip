@@ -13,6 +13,7 @@ import { CloudProjectsPage,CloudProjectDetails } from './CloudProjects'
 import { CloudTimelineEditor } from './CloudTimelineEditor'
 import { ProfileMediaLibrary } from './CloudMediaLibrary'
 import { auth } from './client'
+import { ProcessingSettings, connectedDesktop, useCompute } from './Compute'
 import { CloudSessionContext, cloudDatabase, useCloudSession, asError } from './CloudData'
 
 type Section='projects'|'library'|'profiles'|'upload'|'rewards'|'drive'|'dropbox'|'monitoring'|'settings'
@@ -23,6 +24,7 @@ const titles:Record<Section,string>={
 }
 function CloudLayout(){
   const session=useCloudSession()
+  const compute=useCompute()
   const [label,setLabel]=useState(session.user.user_metadata?.full_name || session.user.email?.split('@')[0] || 'My workspace')
   useEffect(()=>{
     let active=true
@@ -50,7 +52,7 @@ function CloudLayout(){
     if (!code || !/^[a-f0-9]{16}$/.test(code)) return
     void dbClaimReferral(code)
   }, [session.user.id])
-  return <App cloudMode cloudLabel={label} onCloudSignOut={()=>{void auth?.auth.signOut()}}/>
+  return <App cloudMode cloudLabel={label} onCloudSignOut={()=>{void (async()=>{if(connectedDesktop)await compute.disconnect();await auth?.auth.signOut()})()}}/>
 }
 async function dbClaimReferral(code: string) {
   const { data, error } = await cloudDatabase().rpc('autoclip_claim_referral',{p_code:code})
@@ -155,6 +157,7 @@ const router=createHashRouter([{
     {path:'projects/:projectId',element:<CloudProjectDetails/>},
     {path:'projects/:projectId/edit',element:<CloudTimelineEditor/>},
     {path:'billing',element:<CloudPricingPage/>},
+    {path:'processing',element:<ProcessingSettings/>},
     {path:'referrals',element:<CloudReferralsPage/>},
     {path:'integrations',element:<CloudIntegrationsPage/>},
     {path:'socials',element:<CloudIntegrationsPage initialTab="social"/>},

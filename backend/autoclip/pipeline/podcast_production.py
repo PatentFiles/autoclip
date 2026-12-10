@@ -8,6 +8,7 @@ import tempfile
 from pathlib import Path
 
 from . import podcast
+from .acceleration import video_encoder
 
 
 def master(body: Path, output: Path, *, intro=None, outro=None, music=None, gain_db=-24):
@@ -82,9 +83,7 @@ def master(body: Path, output: Path, *, intro=None, outro=None, music=None, gain
             f"{pads}concat=n={len(items)}:v={int(video)}:a=1" + ("[v]" if video else "") + "[audio]"
         )
         target = Path(work) / output.name
-        video_args = (
-            ["-map", "[v]", "-c:v", "libx264", "-preset", "veryfast", "-crf", 18] if video else []
-        )
+        video_args = ["-map", "[v]", *video_encoder(crf=18, preset="veryfast")] if video else []
         podcast._run(
             [
                 *args,

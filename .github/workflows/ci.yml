@@ -200,6 +200,7 @@ jobs:
         with:
           name: api-load-baseline
           path: .qa-evidence/
+          include-hidden-files: true
           if-no-files-found: ignore
 
   browser-qa:
@@ -291,6 +292,7 @@ jobs:
         with:
           name: cross-browser-wcag-evidence
           path: .qa-evidence/
+          include-hidden-files: true
           if-no-files-found: ignore
 
   media-e2e:
@@ -346,6 +348,7 @@ jobs:
         with:
           name: genuine-talking-head-e2e
           path: .qa-evidence/*junit.xml
+          include-hidden-files: true
           if-no-files-found: ignore
 
   docker:

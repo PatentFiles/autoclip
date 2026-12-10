@@ -97,6 +97,7 @@ def test_music_video_cost_gate_requires_actual_worker_benchmark(monkeypatch):
     from cloud import music_video_api as api
 
     quote = music_video.render_estimate(180, "4k", captions=True, auto_grade=True, style="drill")
+    monkeypatch.setenv("AUTOCLIP_EDITING_BACKEND", "runpod")
     monkeypatch.setenv("RUNPOD_API_KEY", "private-qa")
     monkeypatch.setenv("RUNPOD_MUSIC_ENDPOINT", "private-music-worker")
     monkeypatch.setenv("TARGET_GROSS_MARGIN", "0.6")

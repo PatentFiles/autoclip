@@ -1,0 +1,19 @@
+# Runtime credentials are limited to AUTOCLIP_CPU_WORKER_TOKEN.
+# The API alone receives DATABASE_URL, KEK and the Supabase server key.
+FROM python:3.11-slim-bookworm
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg libgl1 libegl1 libgles2 libglib2.0-0 ca-certificates fonts-dejavu-core && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY pyproject.toml README.md LICENSE ./
+COPY backend/autoclip ./backend/autoclip
+COPY cloud ./cloud
+COPY catalog ./catalog
+COPY frontend/public/music ./frontend/public/music
+RUN pip install --no-cache-dir . -r cloud/requirements.txt && useradd --create-home --uid 10001 autoclip
+ENV AUTOCLIP_ENV=production PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 \
+    HF_HOME=/home/autoclip/.cache/huggingface \
+    AUTOCLIP_EDITING_BACKEND=cpu AUTOCLIP_CPU_WORKER_ENABLED=1 AUTOCLIP_ENABLE_GENERATION=0 \
+    AUTOCLIP_COMPUTE_HARDWARE=cpu AUTOCLIP_WORKER_DIALOGUE_MODE=transcript \
+    AUTOCLIP_WORKER_WHISPER_MODEL=small PODCAST_WHISPER_MODEL=small PODCAST_WHISPER_DEVICE=cpu \
+    PODCAST_WHISPER_COMPUTE=int8 WORKER_HARD_TIMEOUT=7200
+USER autoclip
+CMD ["python","-m","cloud.cpu_worker"]

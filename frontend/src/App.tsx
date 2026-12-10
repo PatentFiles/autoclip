@@ -10,13 +10,14 @@ import { WorkspaceContext, type WorkspacePanel } from './workspace'
 import { HeaderCredits } from './cloud/CloudAccount'
 import { CloudNotifications } from './cloud/CloudNotifications'
 import './cloud/feature-pages.css'
+import { websiteUrl } from './cloud/Compute'
 
 const pageNames: Record<string, string> = {
   '/new': 'New project', '/projects': 'My projects', '/profiles': 'Profiles & connections', '/drive': 'Google Drive',
   '/rewards': 'Clipping campaigns', '/dropbox': 'Dropbox',
   '/monitoring': 'Channel monitoring',
   '/library': 'Clip library', '/upload': 'Upload queue', '/settings': 'Settings',
-  '/billing':'Plans & credits','/referrals':'Refer a friend',
+  '/processing':'Processing & desktop apps','/billing':'Plans & credits','/referrals':'Refer a friend',
   '/integrations':'Integrations','/socials':'Social accounts',
 }
 
@@ -136,6 +137,8 @@ export function App({cloudMode=false,cloudLabel='My workspace',onCloudSignOut}: 
         </nav>
         <nav className="ac-sidebar-bottom" aria-label="Workspace tools" onClick={() => setMenuOpen(false)}>
           {cloudMode ? link('/referrals','gift','Refer a friend') : <Upcoming rail icon="gift" label="Refer a friend" />}
+          {cloudMode ? link('/processing', 'bolt', 'Processing & desktop apps') : <a className="ac-nav-item" href="/online#/processing" aria-label="Connected workspace" title="Connected workspace"><Icon name="cloud"/><span className="ac-tooltip">Connected workspace</span></a>}
+          {!cloudMode && <a className="ac-nav-item" href={websiteUrl} target="_blank" rel="noreferrer" aria-label="Open website" title="Open website"><Icon name="link"/><span className="ac-tooltip">Open website</span></a>}
           {link('/settings', 'gear', 'Settings')}
           <button type="button" className="ac-nav-item" title="Workspace guide" aria-label="Workspace guide" onClick={() => setGuide(true)}>
             <Icon name="help" /><span className="ac-tooltip">Workspace guide</span>
@@ -162,7 +165,7 @@ export function App({cloudMode=false,cloudLabel='My workspace',onCloudSignOut}: 
             {cloudMode ? <CloudNotifications /> : <Upcoming icon="bell" label="Activity" />}
             {cloudMode ? <HeaderCredits /> : <Upcoming icon="bolt" label="Credits" text />}
             {cloudMode ? <Link to="/billing" className="cloud-action"><Icon name="plans" />Upgrade</Link> : <Upcoming icon="plans" label="Upgrade" text />}
-            {cloudMode ? <button type="button" className="cloud-action" onClick={onCloudSignOut}>Sign out</button> : <Upcoming icon="signIn" label="Sign in" text />}
+            {cloudMode ? <button type="button" className="cloud-action" onClick={onCloudSignOut}>Sign out</button> : <a className="cloud-action" href="/online"><Icon name="signIn"/>Sign in</a>}
           </div>
           {cloudMode ? <span className="ac-profile-switch" aria-label="Active profile">{cloudLabel}</span> : <ProfileSwitcher />}
         </div>
@@ -174,12 +177,13 @@ export function App({cloudMode=false,cloudLabel='My workspace',onCloudSignOut}: 
           <li><Link to="/integrations" onClick={() => setGuide(false)}>Connect Google Drive, Dropbox or YouTube</Link>. Choose the Social accounts tab to connect a publishing destination.</li>
           <li><Link to="/monitoring" onClick={() => setGuide(false)}>Track a YouTube channel</Link> to discover new videos. Automatic monitoring needs the hosted API.</li>
           <li><Link to="/upload" onClick={() => setGuide(false)}>Upload queue</Link> holds your planned exports and releases. Publishing requires an authorized social account and processing service.</li>
+          <li><Link to="/processing" onClick={() => setGuide(false)}>Processing & desktop apps</Link> connects your Windows PC or Mac and lets you choose local CPU/GPU or online cloud processing for each edit.</li>
           <li><Link to="/billing" onClick={() => setGuide(false)}>Plans & credits</Link> shows your live balance, paid tiers and billing options.</li>
           <li><Link to="/referrals" onClick={() => setGuide(false)}>Refer a friend</Link> to create your shareable link and invite other creators.</li>
         </ul> : <ul className="ac-info-list">
           <li>Start a project from Google Drive, a YouTube link, or a file on your computer. Track its progress from My projects.</li>
           <li>Open the clip editor to scrub through the video, correct captions, add a watermark, and choose a thumbnail.</li>
-          <li>Build multi-camera or audio-only shows in Podcast, and create scene animations or music videos in their own project types. Optional thumbnails are created inside the project you are editing.</li>
+          <li>Build multi-camera or audio-only shows in Podcast. Open the <a href="/online#/new?mode=music">connected Music Video Studio</a> to arrange your existing footage around a song. Connected projects need an internet connection for account and media synchronization.</li>
           <li><a href="/api/studio/creative-guide" target="_blank" rel="noreferrer">Open the Creative Studio guide ↗</a></li>
           <li>Connect your accounts in Profiles, then choose edited exports and destinations in Upload queue.</li>
         </ul>}

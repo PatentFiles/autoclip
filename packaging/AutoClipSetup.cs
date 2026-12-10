@@ -134,7 +134,7 @@ class AutoClipSetup {
             Directory.CreateDirectory(Root);RefreshPath();
             bool fresh=!File.Exists(Marker)||File.ReadAllText(Marker)!=Version||!File.Exists(Python);
             if (PortInUse()) {
-                if (!fresh && CompatibleServer()) {Process.Start("http://127.0.0.1:8000"); return 0;}
+                if (!fresh && CompatibleServer()) {Process.Start("http://127.0.0.1:8000/online"); return 0;}
                 throw new Exception("Port 8000 is in use. Close the earlier AutoClip server or the app using this port, then open AutoClip again.");
             }
             if(fresh) {
@@ -166,6 +166,7 @@ class AutoClipSetup {
             }
             var cli=Path.Combine(Venv,"Scripts","autoclip.exe");
             Console.WriteLine("Starting AutoClip. Keep this window open while editing videos.");
+            Environment.SetEnvironmentVariable("AUTOCLIP_OPEN_WORKSPACE", "1");
             Must(cli,"serve --host 127.0.0.1 --port 8000",AppDir);
             return 0;
         } catch(Exception e) { Console.Error.WriteLine(e.Message);Console.WriteLine("Press Enter to close.");Console.ReadLine();return 1; }

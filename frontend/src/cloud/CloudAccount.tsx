@@ -135,7 +135,7 @@ export function HeaderCredits() {
           aria-label="Close credits" onClick={() => setOpen(false)}>×</button>
       </div>
       <CreditUsageMeter balance={balance} compact />
-      <p>Credits pay for AI and GPU jobs. Creating or editing a draft does not spend credits.</p>
+      <p>Credits pay for online processing. Using your connected computer does not spend cloud processing credits. Creating or editing a draft is free.</p>
       <Link to="/billing" className="btn btn-primary"
         onClick={() => setOpen(false)}>View plans, credits &amp; top-ups</Link>
     </div>}

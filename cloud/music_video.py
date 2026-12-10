@@ -593,7 +593,7 @@ def _ff(*args, timeout=240):
         ) from exc
 
 
-def transition_graph(left, right, kind, seconds, clock, output):
+def transition_graph(left, right, kind, seconds, clock, output, fps=30):
     """FFmpeg filtergraph with true simultaneous alpha ghosting.
 
     Unlike a standard dissolve, ghosting keeps both source images visible
@@ -613,8 +613,17 @@ def transition_graph(left, right, kind, seconds, clock, output):
             "fade_black": "fadeblack",
             "wipe": "wipeleft",
         }[kind]
+    # Recent FFmpeg versions reject an unknown frame-rate after concat or
+    # Matroska decoding. Reassert CFR on each side of every transition,
+    # including transitions that follow a hard cut in a mixed edit.
+    tag = output.strip("[]")
+    normalized_left, normalized_right = f"[{tag}_left]", f"[{tag}_right]"
+    normalize = (
+        f"{left}fps={fps},settb=AVTB{normalized_left};"
+        f"{right}fps={fps},settb=AVTB{normalized_right};"
+    )
     return (
-        f"{left}{right}xfade=transition={transition}:"
+        normalize + f"{normalized_left}{normalized_right}xfade=transition={transition}:"
         f"duration={seconds:.3f}:offset={clock:.3f}{output}"
     )
 
@@ -679,12 +688,9 @@ def render_music_video(
     )
     doc = validate_timeline(document, sources)
     fps = 24 if resolution in ("6k", "8k") else 30
-    if codec == "h264":
-        encoder = ["-c:v", "libx264", "-crf", "19", "-preset", "medium"]
-    elif codec == "hevc":
-        encoder = ["-c:v", "libx265", "-crf", "22", "-preset", "medium", "-tag:v", "hvc1"]
-    else:
-        encoder = ["-c:v", "libvpx-vp9", "-b:v", "0", "-crf", "30", "-row-mt", "1"]
+    from autoclip.pipeline.acceleration import video_encoder
+
+    encoder = video_encoder(codec, crf={"h264": 19, "hevc": 22, "vp9": 30}[codec], preset="medium")
     with tempfile.TemporaryDirectory(prefix="autoclip-music-") as tmp:
         folder = Path(tmp)
         output_parts = []
@@ -712,12 +718,7 @@ def render_music_video(
                 filt,
                 "-pix_fmt",
                 "yuv420p",
-                "-c:v",
-                "libx264",
-                "-crf",
-                "20",
-                "-preset",
-                "fast",
+                *video_encoder("h264", crf=20, preset="fast"),
                 str(file),
                 timeout=max(180, int(length * 12)),
             )
@@ -746,7 +747,7 @@ def render_music_video(
                 stream = f"[s{j}]"
                 out = f"[v{j}]"
                 filters.append(
-                    transition_graph(previous, stream, shot["transition"], extra, elapsed, out)
+                    transition_graph(previous, stream, shot["transition"], extra, elapsed, out, fps)
                 )
                 elapsed += shot["end"] - shot["start"]
                 previous = out
@@ -758,14 +759,9 @@ def render_music_video(
                 "-map",
                 previous,
                 "-an",
-                "-c:v",
-                "libx264",
+                *video_encoder("h264", crf=19, preset="fast"),
                 "-pix_fmt",
                 "yuv420p",
-                "-preset",
-                "fast",
-                "-crf",
-                "19",
                 str(part),
                 timeout=max(180, int(elapsed * 12)),
             )
@@ -783,7 +779,9 @@ def render_music_video(
             graph = (
                 "[0:v]settb=AVTB,setpts=PTS-STARTPTS[a];"
                 "[1:v]settb=AVTB,setpts=PTS-STARTPTS[b];"
-                + transition_graph("[a]", "[b]", opening["transition"], overlap, elapsed, "[v]")
+                + transition_graph(
+                    "[a]", "[b]", opening["transition"], overlap, elapsed, "[v]", fps
+                )
             )
             stitched = folder / f"stitched-{group_number:03d}.mkv"
             _ff(
@@ -796,14 +794,9 @@ def render_music_video(
                 "-map",
                 "[v]",
                 "-an",
-                "-c:v",
-                "libx264",
+                *video_encoder("h264", crf=19, preset="fast"),
                 "-pix_fmt",
                 "yuv420p",
-                "-preset",
-                "fast",
-                "-crf",
-                "19",
                 str(stitched),
                 timeout=max(240, int(doc["duration"] * 12)),
             )
@@ -886,7 +879,11 @@ def render_estimate(
 
 def measured_margin_ok(resolution, quoted, *, env=None, min_net_credit_usd=0.036):
     values = os.environ if env is None else env
-    if resolution not in OUTPUTS or not values.get("RUNPOD_MUSIC_ENDPOINT"):
+    configured = (
+        values.get("AUTOCLIP_EDITING_BACKEND", "cpu") == "cpu"
+        and values.get("AUTOCLIP_CPU_WORKER_ENABLED") == "1"
+    ) or bool(values.get("RUNPOD_MUSIC_ENDPOINT"))
+    if resolution not in OUTPUTS or not configured:
         return False
     if resolution in ("6k", "8k") and values.get("ENABLE_ULTRA_HIGH_RES_MUSIC") != "1":
         return False

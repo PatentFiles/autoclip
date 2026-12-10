@@ -12,10 +12,23 @@ if ! command -v brew >/dev/null; then
   echo "Install Homebrew from https://brew.sh and run this installer again."
   exit 1
 fi
-brew install python@3.11 ffmpeg
+brew install python@3.11 ffmpeg-full
+brew link --force --overwrite ffmpeg-full
 brew install deno || echo "For full YouTube support, install Deno or Node 22 or later."
+BREW_PYTHON="$(brew --prefix python@3.11)/bin/python3.11"
+# Some current dependencies publish Apple Silicon wheels but build from source
+# on Intel. Check the Python we actually install into, including Rosetta setups.
+# Native CI built cryptography and sentencepiece; a clean Mac needs their build
+# tools explicitly rather than relying on a developer's existing toolchain.
+if [ "$("$BREW_PYTHON" -c 'import platform; print(platform.machine())')" = "x86_64" ]; then
+  echo "Installing Intel Mac build tools for Python media dependencies. The first installation can take several minutes."
+  brew install rust cmake pkgconf openssl@3
+  export OPENSSL_DIR="$(brew --prefix openssl@3)"
+  export PATH="$(brew --prefix rust)/bin:$(brew --prefix cmake)/bin:$(brew --prefix pkgconf)/bin:$PATH"
+  export PKG_CONFIG_PATH="$OPENSSL_DIR/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+fi
 mkdir -p "$APP" "$BUNDLE/Contents/MacOS"
-"$(brew --prefix python@3.11)/bin/python3.11" -m venv "$APP/venv"
+"$BREW_PYTHON" -m venv "$APP/venv"
 "$APP/venv/bin/python" -m pip install --upgrade pip
 "$APP/venv/bin/python" -m pip install "$PWD/app"
 PY="$APP/venv/bin/python"
@@ -41,10 +54,10 @@ cat > "$BUNDLE/Contents/Info.plist" <<'PLIST'
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>AutoClip</string>
-<key>CFBundleIdentifier</key><string>local.autoclip.editor</string>
+<key>CFBundleIdentifier</key><string>com.autoclip.studio</string>
 <key>CFBundleName</key><string>AutoClip</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>2026.12.11</string>
+<key>CFBundleVersion</key><string>2026.12.10</string>
 </dict></plist>
 PLIST
 if [ -d "$HOME/Desktop" ]; then

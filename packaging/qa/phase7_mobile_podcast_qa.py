@@ -182,7 +182,13 @@ class MediaTransport:
                 elif req.method == "PATCH":
                     result = []
         elif parsed.hostname == "cloud.test":
-            if path == "/v1/production":
+            if path == "/v1/compute":
+                result = {
+                    "cloud": {"available": True, "backend": "cpu"},
+                    "generation_enabled": False,
+                    "devices": [],
+                }
+            elif path == "/v1/production":
                 result = {"assets": [], "default": None, "can_share": False}
             elif path == "/v1/account":
                 result = {

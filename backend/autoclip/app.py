@@ -14,6 +14,8 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 
 from fastapi import FastAPI, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -71,11 +73,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         yield
     finally:
         from .api import music_videos, restyle
+        from .companion import companion
         from .pipeline import cinema_models
 
         music_videos.stop_workers()
         restyle.stop_workers()
         cinema_models.stop_downloads()
+        companion.disconnect()
         if worker_enabled:
             vault_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -97,6 +101,14 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
+    @app.exception_handler(RequestValidationError)
+    async def invalid_connection(request: Request, error: RequestValidationError):
+        if request.url.path.startswith("/api/companion"):
+            # The default validation response includes submitted inputs, which
+            # could contain a refresh token even when the body is malformed.
+            return JSONResponse({"detail": "Check the desktop connection fields."}, 422)
+        return await request_validation_exception_handler(request, error)
+
     @app.middleware("http")
     async def desktop_origin(request: Request, call_next):
         # Local credentials and publishing actions belong to this computer. Reject an
@@ -105,6 +117,7 @@ def create_app() -> FastAPI:
         sensitive = path.startswith(
             (
                 "/api/cinema",
+                "/api/companion",
                 "/api/restyle",
                 "/api/channels/",
                 "/api/settings",
@@ -138,6 +151,12 @@ def create_app() -> FastAPI:
                 )
             if request.headers.get("sec-fetch-site") == "cross-site":
                 return JSONResponse({"detail": "Open the local AutoClip window."}, 403)
+            if (
+                path.startswith("/api/companion")
+                and request.method in {"POST", "PUT"}
+                and request.headers.get("content-type", "").split(";", 1)[0] != "application/json"
+            ):
+                return JSONResponse({"detail": "Use the desktop connection controls."}, 415)
         return await call_next(request)
 
     app.include_router(api_router)
@@ -149,6 +168,7 @@ def create_app() -> FastAPI:
             "status": "ok",
             "version": __version__,
             "edition": "creator-studio-v8",
+            "companion_version": 1,
             "running_job": status.running_job_id,
             "queued": status.queued,
         }

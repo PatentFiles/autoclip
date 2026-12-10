@@ -18,7 +18,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import gateway, pricing, store
+from . import compute, gateway, pricing, store
 from . import music_video as music
 from .core import Order, live_tier
 from .studio import PRO, authorized_project
@@ -42,11 +42,11 @@ class EditRequest(BaseModel):
     document: dict
 
 
-class RenderRequest(BaseModel):
+class RenderRequest(compute.Selection):
     model_config = ConfigDict(extra="forbid")
     request_id: UUID
     revision: int = Field(ge=1)
-    max_credits: int = Field(ge=1)
+    max_credits: int = Field(ge=0)
     resolution: str = "1080p"
     codec: str = "h264"
     format: str = "mp4"
@@ -116,7 +116,10 @@ def _cost(doc, resolution, codec, format_name, aspect):
 
 
 def _enabled(resolution: str, estimate: dict) -> bool:
-    if not os.getenv("RUNPOD_API_KEY"):
+    if compute.backend() == "cpu":
+        if not compute.cpu_enabled():
+            return False
+    elif not os.getenv("RUNPOD_API_KEY"):
         return False
     # Set aside worst-case per-user media egress, storage and non-GPU
     # infrastructure BEFORE granting any company-funded music-video job.
@@ -344,21 +347,41 @@ def build_router(user_dependency):
         codec: str = "h264",
         format: str = "mp4",
         aspect: str = "16:9",
+        execution: compute.Selection = Depends(),
         uid: UUID = uid_dep,
     ):
         with store.connection() as db:
             _rows, row, doc = _document(db, uid, project_id)
+            compute.selection(db, uid, **execution.model_dump())
         estimate = _cost(doc, resolution, codec, format, aspect)
+        if execution.compute_target == "local":
+            estimate = {
+                **estimate,
+                **dict.fromkeys(
+                    (
+                        "total",
+                        "render",
+                        "shot_grading",
+                        "lyric_captions",
+                        "dense_editing",
+                        "base_per_minute",
+                    ),
+                    0,
+                ),
+            }
         return {
             **estimate,
             "revision": row["revision"],
-            "available": _enabled(resolution, estimate),
+            "available": execution.compute_target == "local" or _enabled(resolution, estimate),
             "width": music.dimensions(resolution, aspect)[0],
             "height": music.dimensions(resolution, aspect)[1],
             "render_format": format,
             "codec": codec,
             "aspect": aspect,
-            "estimated_margin": "Not guaranteed until actual GPU benchmarks are provided.",
+            "estimated_margin": (
+                "Cloud pricing uses measured processing costs; "
+                "local rendering uses no processing credits."
+            ),
             "costs_quoted_before_reserve": True,
         }
 
@@ -366,12 +389,17 @@ def build_router(user_dependency):
     def render(project_id: UUID, data: RenderRequest, uid: UUID = uid_dep):
         with store.connection() as db:
             rows, row, doc = _document(db, uid, project_id)
+            selected = compute.selection(
+                db, uid, data.compute_target, data.device_id, data.hardware
+            )
             if int(row["revision"]) != data.revision:
                 raise HTTPException(409, "Review the latest edit before rendering.")
             estimate = _cost(doc, data.resolution, data.codec, data.format, data.aspect)
+            if data.compute_target == "local":
+                estimate["total"] = 0
             if data.max_credits < estimate["total"]:
                 raise HTTPException(409, "The processing quote changed. Review it again.")
-            if not _enabled(data.resolution, estimate):
+            if data.compute_target == "cloud" and not _enabled(data.resolution, estimate):
                 raise HTTPException(
                     503,
                     "A measured-cost music rendering worker is not configured for this resolution.",
@@ -415,6 +443,7 @@ def build_router(user_dependency):
                 music_grade=True,
                 music_style=doc["style"],
                 music_timeline_hash=signature,
+                **selected,
             )
             job = store.reserve(db, uid, request, True)
             old = db.execute(

@@ -1,0 +1,390 @@
+name: Desktop release
+
+# Pull requests produce reviewable artifacts and native verification only.
+# Publishing requires an explicit manual dispatch after all checks pass.
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/desktop-release.yml'
+      - 'backend/**'
+      - 'frontend/**'
+      - 'packaging/**'
+      - 'catalog/**'
+      - 'cloud/__init__.py'
+      - 'cloud/music.py'
+      - 'cloud/music_video.py'
+      - 'cloud/worker/**'
+      - 'tests/**'
+      - 'docs/social-connections.md'
+      - 'pyproject.toml'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'README.md'
+      - 'LICENSE'
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: Publish a prerelease after all native checks pass
+        type: boolean
+        default: false
+        required: true
+      release_tag:
+        description: New tag, required only for publishing (for example desktop-v0.1.0)
+        type: string
+        default: ''
+        required: false
+      api_origin:
+        description: Public HTTPS API origin embedded in the connected desktop
+        type: string
+        default: https://autoclip-api-production.up.railway.app
+        required: true
+      supabase_url:
+        description: Public Supabase project URL
+        type: string
+        default: https://ensljgpzjicdasoljrsj.supabase.co
+        required: true
+      website_url:
+        description: Public website linked from the desktop
+        type: string
+        default: https://autoclip-web-production-33387855.up.railway.app
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-release-${{ github.ref }}
+  # Test only the latest PR revision; never interrupt an explicit release run.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Build Windows installer and macOS archive
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      PUBLISH_RELEASE: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_release == true }}
+      RELEASE_TAG: ${{ inputs.release_tag }}
+      # Public application configuration only. Server/provider keys must never
+      # be supplied to a Vite build or to the desktop payload.
+      VITE_SUPABASE_URL: ${{ inputs.supabase_url || 'https://ensljgpzjicdasoljrsj.supabase.co' }}
+      VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+      VITE_CLOUD_API_URL: ${{ inputs.api_origin || 'https://autoclip-api-production.up.railway.app' }}
+      VITE_WEBSITE_URL: ${{ inputs.website_url || 'https://autoclip-web-production-33387855.up.railway.app' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Validate requested release tag
+        shell: bash
+        run: |
+          python - <<'PY'
+          import os, re
+          if os.environ['PUBLISH_RELEASE'] == 'true':
+              tag = os.environ['RELEASE_TAG']
+              if not re.fullmatch(r'desktop-v\d+\.\d+\.\d+(?:[-.][A-Za-z0-9]+)*', tag):
+                  raise SystemExit('Publishing requires a new desktop-vMAJOR.MINOR.PATCH tag.')
+          PY
+      - name: Validate and prepare public workspace configuration
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json, os
+          from pathlib import Path
+          from urllib.parse import urlsplit
+          values = {
+              'api_origin': os.environ['VITE_CLOUD_API_URL'].strip(),
+              'supabase_url': os.environ['VITE_SUPABASE_URL'].strip(),
+              'website_url': os.environ['VITE_WEBSITE_URL'].strip(),
+              'publishable_key': os.environ['VITE_SUPABASE_PUBLISHABLE_KEY'].strip(),
+          }
+          for name in ('api_origin', 'supabase_url', 'website_url'):
+              u = urlsplit(values[name])
+              if (u.scheme != 'https' or not u.hostname or u.username or u.password
+                      or u.query or u.fragment or u.path not in ('', '/')):
+                  raise SystemExit(f'{name} must be the actual HTTPS public origin.')
+              if u.hostname in ('cloud.test', 'autoclipqa.supabase.co') or u.hostname.endswith('.invalid'):
+                  raise SystemExit('Test fixture origins cannot be packaged.')
+          if not values['publishable_key'].startswith('sb_publishable_'):
+              raise SystemExit('Set repository Actions variable VITE_SUPABASE_PUBLISHABLE_KEY '
+                               'to the project publishable key; never use a server key.')
+          config = Path(os.environ['RUNNER_TEMP']) / 'autoclip-public-workspace.json'
+          config.write_text(json.dumps(values), encoding='utf-8')
+          with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as env:
+              env.write(f'WORKSPACE_CONFIG_PATH={config}\n')
+          PY
+      - name: Install frontend dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Typecheck frontend
+        run: npm run typecheck
+      - name: Build packaged desktop UI
+        run: npm run build:desktop
+      - name: Build and verify both installers
+        run: python packaging/build_release.py --output dist/desktop --workspace-config "$env:WORKSPACE_CONFIG_PATH"
+      - name: Record checksums and exact source commit
+        shell: bash
+        run: |
+          python - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          folder = Path('dist/desktop')
+          names = ['AutoClip-Windows-Setup.exe', 'AutoClip-macOS-Installer.zip']
+          hashes = {name: hashlib.sha256((folder / name).read_bytes()).hexdigest() for name in names}
+          (folder / 'SHA256SUMS.txt').write_text(
+              ''.join(f'{digest}  {name}\n' for name, digest in hashes.items()), encoding='utf-8'
+          )
+          (folder / 'build-manifest.json').write_text(json.dumps({
+              'commit': os.environ['GITHUB_SHA'],
+              'run_id': os.environ['GITHUB_RUN_ID'],
+              'sha256': hashes,
+              'signed': False,
+              'notarized': False,
+          }, indent=2) + '\n', encoding='utf-8')
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-installers-${{ github.run_id }}
+          path: |
+            dist/desktop/AutoClip-Windows-Setup.exe
+            dist/desktop/AutoClip-macOS-Installer.zip
+            dist/desktop/SHA256SUMS.txt
+            dist/desktop/build-manifest.json
+          if-no-files-found: error
+          retention-days: 14
+
+  native:
+    name: Installed runtime (${{ matrix.id }})
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, id: windows-x64 }
+          - { os: macos-15, id: macos-arm64 }
+          - { os: macos-15-intel, id: macos-x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      PYTHONUTF8: '1'
+      AUTOCLIP_NO_WORKER: '1'
+    steps:
+      # Checkout provides only the acceptance tests. Runtime installation comes
+      # from the built archive and tests execute outside the source checkout.
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Configure isolated native paths
+        shell: bash
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          folders = {
+              'AUTOCLIP_HOME': 'autoclip-native-home',
+              'AUTOCLIP_UNPACK_DIR': 'autoclip-unpacked',
+              'AUTOCLIP_ACCEPTANCE_DIR': 'autoclip-native-tests',
+              'AUTOCLIP_EVIDENCE_DIR': 'autoclip-native-evidence',
+          }
+          with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as env:
+              for name, folder in folders.items():
+                  env.write(f'{name}={Path(os.environ["RUNNER_TEMP"]) / folder}\n')
+          PY
+      - uses: actions/download-artifact@v5
+        with:
+          name: desktop-installers-${{ github.run_id }}
+          path: ${{ runner.temp }}/autoclip-downloads
+      - name: Install FFmpeg on Windows
+        if: runner.os == 'Windows'
+        run: choco install ffmpeg-full -y --no-progress
+      - name: Install FFmpeg with captions on macOS
+        if: runner.os == 'macOS'
+        run: |
+          brew install ffmpeg-full
+          echo "$(brew --prefix ffmpeg-full)/bin" >> "$GITHUB_PATH"
+      - name: Verify checksums and extract the actual payload
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          python - <<'PY'
+          import hashlib, json, os, stat, zipfile
+          from pathlib import Path
+          downloads = Path(os.environ['RUNNER_TEMP']) / 'autoclip-downloads'
+          manifest = json.loads((downloads / 'build-manifest.json').read_text())
+          assert manifest['commit'] == os.environ['GITHUB_SHA'], 'Wrong source commit'
+          for name, digest in manifest['sha256'].items():
+              assert Path(name).name == name
+              assert hashlib.sha256((downloads / name).read_bytes()).hexdigest() == digest, name
+          dest = Path(os.environ['AUTOCLIP_UNPACK_DIR'])
+          dest.mkdir(parents=True, exist_ok=True)
+          with zipfile.ZipFile(downloads / 'AutoClip-macOS-Installer.zip') as archive:
+              assert archive.testzip() is None
+              for entry in archive.infolist():
+                  target = (dest / entry.filename).resolve()
+                  assert target.is_relative_to(dest.resolve()), 'Unsafe archive path'
+                  mode = entry.external_attr >> 16
+                  assert not stat.S_ISLNK(mode), 'Unexpected archive symlink'
+                  archive.extract(entry, dest)
+                  if os.name != 'nt' and not entry.is_dir():
+                      target.chmod(mode & 0o777 or 0o644)
+          for name in ('Install-AutoClip.command', 'Launch-AutoClip'):
+              launcher = dest / name
+              assert b'\r' not in launcher.read_bytes(), 'Invalid macOS line endings'
+              if os.name != 'nt':
+                  assert os.access(launcher, os.X_OK), 'Missing macOS executable permission'
+          PY
+      - name: Verify Windows executable payload
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: '& "$env:RUNNER_TEMP/autoclip-downloads/AutoClip-Windows-Setup.exe" --verify'
+      - name: Validate macOS launcher syntax
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          bash -n "$AUTOCLIP_UNPACK_DIR/Install-AutoClip.command"
+          bash -n "$AUTOCLIP_UNPACK_DIR/Launch-AutoClip"
+      - name: Install dependencies from the packaged application
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "$AUTOCLIP_UNPACK_DIR/app" pytest
+          python -m pip check
+      - name: Check installed imports, packaged UI, and local API
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          python - <<'PY'
+          import json, os, platform, subprocess
+          from pathlib import Path
+          import autoclip
+          import autoclip.api.companion
+          from autoclip.app import create_app, static_dir
+          from autoclip.companion import public_config
+          from autoclip.pipeline.ffmpeg import ffmpeg_path
+          from fastapi.testclient import TestClient
+          installed = Path(autoclip.__file__).resolve()
+          assert not installed.is_relative_to(Path(os.environ['GITHUB_WORKSPACE']).resolve()), installed
+          static = static_dir()
+          assert static and (static / 'index.html').is_file()
+          assert (static / 'music/style-thumbnails.webp').is_file(), 'Style photos missing from package'
+          assert public_config()['publishable_key'].startswith('sb_publishable_')
+          filters = subprocess.check_output([ffmpeg_path(), '-hide_banner', '-filters'], text=True)
+          assert any(' ass ' in line for line in filters.splitlines()), 'FFmpeg lacks caption support'
+          with TestClient(create_app()) as client:
+              assert client.get('/api/health').status_code == 200
+              assert client.get('/').status_code == 200
+          evidence = Path(os.environ['AUTOCLIP_EVIDENCE_DIR'])
+          evidence.mkdir(parents=True, exist_ok=True)
+          (evidence / 'runtime.json').write_text(json.dumps({
+              'commit': os.environ['GITHUB_SHA'],
+              'platform': platform.platform(), 'architecture': platform.machine(),
+              'python': platform.python_version(), 'runtime': str(installed),
+              'ui_present': True, 'caption_filter': True,
+              'hardware_acceleration_tested': False,
+          }, indent=2) + '\n')
+          PY
+      - name: Prepare isolated installed-package acceptance tests
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          python - <<'PY'
+          import os, shutil
+          from pathlib import Path
+          source = Path(os.environ['GITHUB_WORKSPACE']) / 'tests'
+          dest = Path(os.environ['AUTOCLIP_ACCEPTANCE_DIR'])
+          dest.mkdir(parents=True, exist_ok=True)
+          for name in ('test_visual_clipping.py', 'test_podcast_studio.py', 'test_music_videos.py'):
+              shutil.copy2(source / name, dest / name)
+          # The repository conftest prepends backend/ to sys.path. This isolated
+          # version intentionally imports only the installed application.
+          (dest / 'conftest.py').write_text('''import pytest
+          from autoclip import db, paths, system
+
+          @pytest.fixture(autouse=True)
+          def autoclip_home(tmp_path, monkeypatch):
+              home = tmp_path / "autoclip_home"
+              monkeypatch.setenv(paths.ENV_HOME, str(home))
+              db.reset_connections()
+              system.report.cache_clear()
+              yield home
+              db.reset_connections()
+
+          @pytest.fixture
+          def initialised_db(autoclip_home):
+              return db.init()
+          '''.replace('\n          ', '\n'), encoding='utf-8')
+          PY
+      - name: Render clips, multicamera podcast, and song arrangement on CPU
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          python -m pytest --import-mode=importlib -q \
+            "$AUTOCLIP_ACCEPTANCE_DIR/test_visual_clipping.py::test_silent_file_to_editor_and_export" \
+            "$AUTOCLIP_ACCEPTANCE_DIR/test_podcast_studio.py::test_multicam_api_render_and_timeline" \
+            "$AUTOCLIP_ACCEPTANCE_DIR/test_podcast_studio.py::test_audio_only_episode_renders_clean_m4a_and_audio_timeline" \
+            "$AUTOCLIP_ACCEPTANCE_DIR/test_music_videos.py::test_original_aac_packets_and_fractional_tail" \
+            --junitxml="$AUTOCLIP_EVIDENCE_DIR/results.xml"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-desktop-evidence-${{ matrix.id }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/autoclip-native-evidence
+          if-no-files-found: warn
+          retention-days: 14
+
+  publish:
+    name: Publish explicitly requested prerelease
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_release == true }}
+    needs: [build, native]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_TAG: ${{ inputs.release_tag }}
+      SOURCE_SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: desktop-installers-${{ github.run_id }}
+          path: installers
+      - name: Verify release files and refuse an existing tag
+        working-directory: installers
+        run: |
+          sha256sum --check SHA256SUMS.txt
+          existing="$(git ls-remote --tags "https://github.com/$GH_REPO.git" "refs/tags/$RELEASE_TAG")"
+          if [ -n "$existing" ]; then
+            echo '::error::Choose a new release tag; existing tags and releases are not overwritten.'
+            exit 1
+          fi
+      - name: Publish verified installers as a prerelease
+        working-directory: installers
+        run: |
+          cat > release-notes.md <<'NOTES'
+          AutoClip desktop preview for clipping, podcast editing, and arranging existing footage.
+
+          Includes Windows setup and a macOS installer archive. SHA-256 checksums and the exact
+          source commit are included. The packaged runtime passed CPU media checks on Windows,
+          Apple Silicon macOS and Intel macOS. See this workflow run for detailed evidence.
+
+          These artifacts are not code-signed or notarized. Actual GPU acceleration, operating-
+          system trust dialogs and long-recording performance require separate native checks.
+          Cloud processing requires the deployed API, CPU worker and account configuration.
+          NOTES
+          gh release create "$RELEASE_TAG" \
+            AutoClip-Windows-Setup.exe AutoClip-macOS-Installer.zip SHA256SUMS.txt build-manifest.json \
+            --repo "$GH_REPO" --target "$SOURCE_SHA" --title "$RELEASE_TAG" \
+            --notes-file release-notes.md --prerelease --latest=false

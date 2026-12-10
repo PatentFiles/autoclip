@@ -17,7 +17,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import gateway, production, store
+from . import compute, gateway, production, store
 from .core import Order, live_tier, quote
 
 MEDIA_EXT = {
@@ -124,10 +124,10 @@ class RegisterRecording(BaseModel):
     slot_id: UUID | None = None
 
 
-class RenderRequest(BaseModel):
+class RenderRequest(compute.Selection):
     model_config = ConfigDict(extra="forbid")
     request_id: UUID
-    max_credits: int = Field(ge=1)
+    max_credits: int = Field(ge=0)
     use_pro_timeline: bool = False
 
 
@@ -466,12 +466,15 @@ def build_router(user_dependency, capable):
         return {"url": gateway.signed(row["storage_path"], ttl=600)[0]}
 
     @router.get("/projects/{project_id}/quote")
-    def estimate(project_id: UUID, uid: UUID = uid_dep):
-        if not capable("runpod-podcast", "company"):
+    def estimate(project_id: UUID, execution: compute.Selection = Depends(), uid: UUID = uid_dep):
+        if execution.compute_target == "cloud" and not capable("runpod-podcast", "company"):
             raise HTTPException(503, "The podcast processing worker is not yet configured.")
         with store.connection() as db:
             store.require_plan(store.account(db, uid))
+            compute.selection(db, uid, **execution.model_dump())
             total, base, extra, manifest, order = validate_studio(db, uid, project_id)
+        if execution.compute_target == "local":
+            total = base = extra = 0
         return {
             "credits": total,
             "base": base,
@@ -482,12 +485,18 @@ def build_router(user_dependency, capable):
 
     @router.post("/projects/{project_id}/render", status_code=202)
     def render(project_id: UUID, data: RenderRequest, uid: UUID = uid_dep):
-        if not capable("runpod-podcast", "company"):
+        if data.compute_target == "cloud" and not capable("runpod-podcast", "company"):
             raise HTTPException(503, "The podcast processing worker is not yet configured.")
         with store.connection() as db:
+            selected = compute.selection(
+                db, uid, data.compute_target, data.device_id, data.hardware
+            )
             total, base, surcharge, manifest, order = validate_studio(
                 db, uid, project_id, data.use_pro_timeline
             )
+            order = order.model_copy(update=selected)
+            if data.compute_target == "local":
+                total = 0
             if data.max_credits < total:
                 raise HTTPException(409, "The processing quote changed. Refresh your estimate.")
             raw_rate = quote(order)
@@ -549,12 +558,16 @@ def build_router(user_dependency, capable):
             return {"job_id": job["id"], "status": job["status"], "credits": total}
 
     @router.get("/projects/{project_id}/highlights/quote")
-    def highlight_quote(project_id: UUID, uid: UUID = uid_dep):
-        if not capable("runpod-clip", "company"):
+    def highlight_quote(
+        project_id: UUID, execution: compute.Selection = Depends(), uid: UUID = uid_dep
+    ):
+        if execution.compute_target == "cloud" and not capable("runpod-clip", "company"):
             raise HTTPException(503, "The clipping worker is not deployed.")
         with store.connection() as db:
             store.require_plan(store.account(db, uid))
+            selected = compute.selection(db, uid, **execution.model_dump())
             source, task, mix = highlight_order(db, uid, project_id)
+            task = task.model_copy(update=selected)
             amount = quote(task, mix)
         return {
             "credits": amount,
@@ -565,10 +578,14 @@ def build_router(user_dependency, capable):
 
     @router.post("/projects/{project_id}/highlights/render", status_code=202)
     def highlight_render(project_id: UUID, data: RenderRequest, uid: UUID = uid_dep):
-        if not capable("runpod-clip", "company"):
+        if data.compute_target == "cloud" and not capable("runpod-clip", "company"):
             raise HTTPException(503, "The clipping worker is not deployed.")
         with store.connection() as db:
+            selected = compute.selection(
+                db, uid, data.compute_target, data.device_id, data.hardware
+            )
             _source, task, mix = highlight_order(db, uid, project_id)
+            task = task.model_copy(update=selected)
             expected = quote(task, mix)
             if data.max_credits < expected:
                 raise HTTPException(409, "Clipping quote changed. Refresh it.")
@@ -635,6 +652,8 @@ def build_router(user_dependency, capable):
 
     @router.post("/projects/{project_id}/scene/render", status_code=202)
     def scene_render(project_id: UUID, data: RenderRequest, uid: UUID = uid_dep):
+        if data.compute_target != "cloud":
+            raise HTTPException(422, "Scene generation is unavailable on an editing worker.")
         if not capable("runpod-scene", "company"):
             raise HTTPException(503, "The scene animation worker is not configured.")
         with store.connection() as db:

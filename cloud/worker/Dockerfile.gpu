@@ -7,6 +7,7 @@ RUN git init /opt/ComfyUI && git -C /opt/ComfyUI remote add origin https://githu
 WORKDIR /opt/autoclip
 COPY pyproject.toml README.md LICENSE ./
 COPY backend/autoclip ./backend/autoclip
+COPY cloud ./cloud
 COPY cloud/worker/handler.py cloud/worker/wan.py cloud/worker/production.py cloud/worker/studio.py cloud/music.py cloud/music_video.py ./
 COPY frontend/public/music /opt/autoclip/music
 RUN pip install --no-cache-dir . runpod==1.7.13 -r /opt/ComfyUI/requirements.txt && python -c "import torch; from autoclip.pipeline import cinema_models, cinema_motion, music_diffusion; assert torch.version.cuda == '12.8'"

@@ -68,7 +68,12 @@ def test_watermark_pixels_survive_render_and_intro(solid_video, tmp_path, monkey
         assert pixels[80:].max() < 18
 
 
-def test_cover_selection_and_watermark_snapshot(initialised_db, solid_video):
+@pytest.mark.parametrize("missing_cascade_component", [None, "CascadeClassifier", "data"])
+def test_cover_selection_and_watermark_snapshot(
+    initialised_db, solid_video, monkeypatch, missing_cascade_component
+):
+    if missing_cascade_component:
+        monkeypatch.delattr(media_art.cv2, missing_cascade_component, raising=False)
     source = store.create_source(Source(id="src", type="upload", path=str(solid_video)))
     store.create_job(Job(id="job", source_id=source.id))
     clip = Clip(id="clip", job_id="job", start_s=0, end_s=1)

@@ -84,10 +84,20 @@ class Order(BaseModel):
     music_caption: bool = False
     music_grade: bool = False
     music_style: str = ""
+    compute_target: Literal["cloud", "local"] = "cloud"
+    device_id: UUID | None = None
+    hardware: Literal["auto", "cpu", "gpu"] = "auto"
     music_timeline_hash: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
 
     @model_validator(mode="after")
     def verify(self):
+        editing = self.capability in {"runpod-clip", "runpod-podcast", "runpod-music"}
+        if self.compute_target == "local" and (
+            not editing or not self.device_id or self.funding != "company"
+        ):
+            raise ValueError("Choose an owned desktop for a local editing job.")
+        if self.compute_target == "cloud" and self.device_id is not None:
+            raise ValueError("A desktop can only be assigned to local processing.")
         if self.capability != "runpod-clip" and self.max_clips != 1:
             raise ValueError("Multiple highlights are supported only for clipping")
         c = CAPS.get(self.capability)
@@ -151,7 +161,7 @@ def production_surcharge(order, production=None):
 
 def quote(order, production=None):
     """An operator must set every sell rate from benchmarked cost before company billing works."""
-    if order.funding == "byok":
+    if order.funding == "byok" or order.compute_target == "local":
         return 0
     rate = pricing.rate(order.capability)
     if order.capability == "runpod-music":

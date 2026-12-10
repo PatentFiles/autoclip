@@ -7,6 +7,7 @@ import { CloudFeaturePreview } from './CloudFeaturePreview'
 import { call, configured, stripeRedirect, type Account } from './client'
 import catalog from '../../../catalog/pricing.json'
 import './feature-pages.css'
+import { generationEnabled } from './Compute'
 
 const money = (n: number) => '$' + n.toLocaleString('en-US')
 const count = (n: number) => n.toLocaleString('en-US')
@@ -111,7 +112,7 @@ export function CloudPricingPage() {
           The cost depends on what you create and how long it takes to process.</p>
       </div>
       <div className="ac-credit-rate-grid">
-        {rates.filter(r=>['runpod-clip','runpod-podcast','openai-copy','openai-thumbnail','runpod-video'].includes(r.capability)).map(r=><div className="ac-credit-rate" key={r.capability}>
+        {rates.filter(r=>['runpod-clip','runpod-podcast','runpod-music','openai-copy','openai-thumbnail',...(generationEnabled?['runpod-video']:[])].includes(r.capability)).map(r=><div className="ac-credit-rate" key={r.capability}>
           <strong>{r.credits_per_unit} <small>{r.credits_per_unit===1?'credit':'credits'}</small></strong>
           <span>{r.label}</span><small>for each {r.unit}</small>
         </div>)}
@@ -122,7 +123,7 @@ export function CloudPricingPage() {
         <div><small>EXAMPLE · PODCAST</small><strong>60-minute podcast → {60*(rates.find(r=>r.capability==='runpod-podcast')?.credits_per_unit??2)} credits</strong>
           <span>One hour of standard podcast processing. Additional camera and microphone inputs can cost more.</span></div>
       </div>
-      <p className="ac-muted">Job slots limit the number of queued and running requests; they do not guarantee an equal number of dedicated GPUs. Premium model rates, processing availability and source limits depend on your connected provider and hosted GPU worker. No charge is placed before the job quote is shown. Bring-your-own-key model API charges are billed by your AI provider.</p>
+      <p className="ac-muted">Job slots limit queued and running requests. Core editing uses CPU processing, with optional supported GPU acceleration on your computer. Local processing uses no cloud processing credits; plan features and account storage limits still apply. Online jobs show a quote before you confirm. Optional provider services have their own rates.</p>
     </section>
     <section className="ac-pricing-section">
       <div className="ac-pricing-heading"><h2>Top up your credits</h2><span>One-time credit packs · paid plans only</span></div>

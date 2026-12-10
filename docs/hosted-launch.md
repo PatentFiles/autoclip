@@ -1,32 +1,64 @@
-# AutoClip web launch
+# AutoClip website and desktop launch
 
-AutoClip has two entry points. The desktop installer opens a local studio with saved artist profiles. The hosted build opens a customer workspace with Supabase email sign-in, private uploads, a job list, subscriptions and provider keys. A desktop install runs independently of the hosted service.
+The launch workflows are **clipping, podcast editing, and arranging uploaded footage to a song**. These workflows run on CPUs. A compatible local GPU can accelerate supported operations; generated video is separately disabled.
 
-## Connect Bolt to the release
+The website uses a Supabase customer account. The Windows and macOS applications retain the local studio and provide a companion for processing account jobs on the customer's computer. Choose local processing or the online CPU worker before starting a job. Local processing uses no company processing credits; online processing retains the server's subscription, credit, storage, concurrency, and measured-cost checks.
 
-1. Use the existing repository at **https://github.com/PatentFiles/autoclip**. The published release is merged into **main**; no additional repository or fork is needed.
-2. In Bolt choose **GitHub → Import from URL**, enter the repository URL, and select **main**. The GitHub identity connected to Bolt must have push access, and the Bolt GitHub App must have access to this repository. For this repository, connect the **PatentFiles** account. GitHub installation access and the account saved in Bolt/StackBlitz are separate settings.
-3. Set the project's root to the repository root. Use `npm ci` to install and `npm run dev:cloud` to preview. For **Bolt Publish**, use `npm run build`; this creates the hosted site in root `dist/index.html` where Bolt expects it and also preserves the desktop static build in `backend/autoclip/static`. For other static hosts, `npm run build:cloud` produces `frontend/dist`. Configure your host's single-page-app fallback to `index.html`.
-4. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in the **workspace-root `.env`** in Bolt and restart the preview or rebuild. Vite's `envDir: '..'` loads this file even though the Vite app lives in `frontend/`. Do not put the Supabase secret or service-role key in the browser bundle. `VITE_CLOUD_API_URL` is only needed when the cloud API is deployed. The hosted website offers a public, nonfunctional navigation preview before the processing backend is available.
-5. In the Supabase project, apply the repository migration in `supabase/migrations`. Set the Auth site URL to your final web origin, allow the exact preview/production return URLs you use, enable email authentication and configure outbound email. A customer can create an account, receive a magic link and return to the same browser. To also offer Google login, configure the Google provider in Supabase Auth and set VITE_GOOGLE_SIGN_IN=true in Bolt. Customer identity is independent of a desktop artist profile and of Drive sharing permissions.
-6. Deploy the API and dispatcher from `cloud/` as separate processes. Follow its README and `cloud/.env.example`. Configure exact web origin, database connection, server key and the credential-encryption key there. The dispatcher must reach configured vendors and private storage. Keep these secrets outside Bolt and version control.
-7. Configure Stripe test-mode Regular and Pro recurring prices, a one-time credit-pack price, the customer portal and the signed billing webhook. Set the grant amount, storage allowance, job concurrency and credit price for each operation on the server. Exercise checkout, renewal, failed payment and cancellation in test mode before switching to live. A browser checkout redirect cannot grant credits.
-8. Enable a provider or worker one at a time. Use a separate RunPod endpoint for Wan generation, with its own GPU worker image and pre-staged models. The media worker can serve clip/podcast jobs on a CPU endpoint; ffmpeg assembly and silence editing usually need no GPU. Keep minimum workers at zero at launch. Use hard runtime and spend caps and limit simultaneous workers. Upload a short reference file and verify the returned video and final ledger before accepting customer money.
+Use [the compute launch runbook](compute-launch.md) for configuration, credentials, verification, and remaining launch gates. A source change or successful frontend build does not establish that a production media job has completed.
 
-## What customers can do on the web
+The existing published site is on Bolt. A separate Railway frontend service and `https://autoclip-web-production-33387855.up.railway.app` domain have been provisioned for the next deployment; no successful deployment is recorded in this document. Build it with `docker/Dockerfile.web`, public Vite build arguments, port 8080 and `/health`. Keep `https://autoclip.bolt.host` in the API's exact allowed origins during transition.
 
-The Create page offers quotes before a job runs. Supported jobs include source or YouTube highlight clips, single-recording podcast cleanup, video generation and scene animation with Higgsfield or the managed Wan worker, prompt- and frame-based thumbnails, and text copy. Only operationally configured models are available. Users can mark sponsor intervals on a source before requesting a clip or podcast job. Private signed file links are used for upload and download. Clip and podcast quotes reserve the selected source duration. The supplied worker reports actual source time for settlement in started minutes. Generative video is priced by output duration, and still images or text by job.
+## Publish the website
 
-Regular and Pro subscribers can use their own Higgsfield, OpenAI, Anthropic or Gemini credentials for compatible operations. This is a provider API credential with API billing, distinct from a consumer chat subscription. Provider-paid jobs draw zero company model credits. Subscription, storage and concurrency limits still apply. RunPod remains a managed endpoint so customers never need infrastructure credentials. Referral and analytics controls are discoverable and reserved for later.
+1. Keep [PatentFiles/autoclip](https://github.com/PatentFiles/autoclip) and connect Bolt to the intended release commit on `main`. The GitHub identity in Bolt must have access to this repository.
+2. Use the repository root. Run `npm ci`, then `npm run typecheck`. `npm run build:bolt` creates root `dist/index.html`. `npm run build` creates both desktop assets and the Bolt build. Do not publish a build using browser-test fixture credentials.
+3. Set the public values below in Bolt's **workspace-root `.env`** or build environment. Vite's `envDir: '..'` loads this location, not `frontend/.env.cloud.local`:
 
-The desktop editor has the full multicamera podcast edit, producer music library, channel branding presets and speaker-aware reframing. The initial hosted podcast job accepts a single uploaded episode. The website supports private production assets, reusable branding defaults, and a shared background-music catalog maintained by an authorized administrator. Set `AUTOCLIP_CATALOG_ADMIN_IDS` on the API to the comma-separated Supabase user UUIDs allowed to add catalog music. A regular customer can upload private music and idents. The hosted edit applies the settings saved with each submitted job. Web multi-camera recording setup, a hosted full-song storyboard interface, and referral attribution are separate launch milestones.
+   ```dotenv
+   VITE_SUPABASE_URL=https://ensljgpzjicdasoljrsj.supabase.co
+   VITE_SUPABASE_PUBLISHABLE_KEY=REPLACE_WITH_PROJECT_PUBLISHABLE_KEY
+   VITE_CLOUD_API_URL=REPLACE_WITH_DEPLOYED_API_HTTPS_ORIGIN
+   VITE_WEBSITE_URL=https://autoclip-web-production-33387855.up.railway.app
+   ```
 
-## Price from measured cost
+   Rebuild after changing these values. Never place a Supabase server key, database URL, or encryption key in a `VITE_` variable.
+4. Keep Supabase email/password authentication enabled. When switching the primary frontend, update the Auth site URL and explicitly allow the new Railway return URLs while retaining the Bolt URLs still in use. Allow only exact production, preview and recovery URLs. Verify confirmation and password-recovery email delivery. Optional Google sign-in is independent of Drive/YouTube connections.
+5. Deploy the API and CPU worker in [compute-launch.md](compute-launch.md). Verify API readiness and authenticated queue access from the worker before enabling paid processing; a real render must also renew its lease and settle correctly. Set the resulting API HTTPS origin in `VITE_CLOUD_API_URL`, rebuild, and publish.
+6. Use an authorized test customer to sign in, upload private media, create one job of each launch type, inspect the finished media, and confirm the ledger. Browser tests with intercepted HTTP requests are UI checks, not evidence that the deployed worker functions.
 
-Use one customer-facing credit currency across providers. Keep each vendor's actual billing unit in the cost model. The quote is a maximum the customer approves. Include storage, egress, cold starts, failed jobs you absorb, payment fees, and support when comparing providers.
+## Cloud editing and credits
 
-Use a conservative pilot benchmark. For example, if the complete expected cost of a job is $0.60 and you want a 40% gross margin, its revenue target is $1.00. At an effective collected price of $0.01 per credit it needs 100 credits. Discounts and included plan credits change the effective price. Use the least expensive plan's effective price when setting credit rates. This is a worked example, not a published price.
+The CPU worker talks to the API over HTTPS using a dedicated queue token. Configure it from `cloud/.env.cpu.example` with only that token, the API origin and the public Supabase URL. The API retains database access, Supabase storage signing and billing settlement. Its `SUPABASE_SERVER_KEY`, `DATABASE_URL` and `CREDENTIAL_KEK` must remain in API secrets; the worker rejects those credentials. Supabase being connected for project administration does not automatically populate these runtime secrets. The current API still requires an authorized server key to issue private media tickets.
 
-Start with a small set of representative files: a five-second animation, a video thumbnail, a ten-minute clip source, and a one-hour podcast. Record GPU model, model-load time, execution time, input minutes, storage and output size. Compare RunPod with Higgsfield on the same visual brief. Revisit dedicated or warm GPU capacity once consistent demand outweighs scale-to-zero savings.
+Online CPU processing retains quotes, credit reservations, paid entitlement, object ownership, verified outputs, and failure recovery. Configure Stripe test-mode prices and signed webhooks before testing paid entitlements. Switch to live billing only after a verified test-mode purchase and rendered-output/ledger checks.
 
-[Import from GitHub in Bolt](https://support.bolt.new/integrations/git) · [Supabase email authentication](https://supabase.com/docs/guides/auth/auth-email-passwordless) · [Supabase private storage](https://supabase.com/docs/guides/storage/security/access-control) · [Stripe subscriptions](https://docs.stripe.com/billing/subscriptions/webhooks) · [RunPod Serverless pricing](https://docs.runpod.io/serverless/pricing)
+Plans and rates live in `catalog/pricing.json`. The server must have measured direct costs before enabling company-funded capabilities. Measure CPU machine time, storage, transfer and failed attempts; a lower hardware hourly price alone does not establish a lower cost per completed edit.
+
+Leave `AUTOCLIP_ENABLE_GENERATION=0`. RunPod generation and Higgsfield are future provider integrations and are not prerequisites for the three launch workflows.
+
+## Build the desktop editions
+
+The **Desktop release** GitHub Actions workflow builds the Windows installer and macOS archive for pull requests that change desktop code, packaged assets/dependencies or acceptance tests, and for manual runs. Pull requests validate the merge candidate and upload artifacts without publishing. Manual runs use the selected commit and upload artifacts by default. Only an explicit manual `publish_release=true` dispatch creates a GitHub prerelease after native validation succeeds.
+
+The workflow installs the packaged application on Windows, Apple Silicon macOS, and Intel macOS, checks its bundled UI, and performs CPU media edits with real FFmpeg and isolated synthetic inputs. It does not sign/notarize binaries, click through trust dialogs, verify hardware acceleration, or prove long-recording performance. Record those checks separately.
+
+The Mac installer requires Homebrew. It installs Python and FFmpeg, and on Intel also provisions Rust, CMake, pkgconf and OpenSSL for dependencies that currently build from source. The observed Intel CI installation compiled `cryptography` and `sentencepiece`; allow several minutes for a first installation. The installer detects the selected Python's architecture rather than assuming the terminal's architecture.
+
+Set the repository Actions variable `VITE_SUPABASE_PUBLISHABLE_KEY` to the project's modern publishable key. No server or worker secrets belong in this workflow. Its default public inputs are API `https://autoclip-api-production.up.railway.app`, Supabase `https://ensljgpzjicdasoljrsj.supabase.co`, and website `https://autoclip-web-production-33387855.up.railway.app`. The workflow validates those inputs and packages the same connection settings used to build the UI. The reserved API address alone is not evidence that the API is live.
+
+For a local Windows build after `npm run build:desktop`, supply a public workspace JSON containing only `api_origin`, `supabase_url`, `publishable_key`, and `website_url`:
+
+```powershell
+python packaging/build_release.py --output dist/desktop --workspace-config PATH_TO_PUBLIC_WORKSPACE_JSON
+```
+
+Outputs are `AutoClip-Windows-Setup.exe` and `AutoClip-macOS-Installer.zip`. Distribute verified artifacts from a specific commit with SHA-256 checksums. Never package account sessions, workspaces, media, `.env` files, or server/provider secrets.
+
+## References
+
+- [Bolt GitHub integration](https://support.bolt.new/integrations/git)
+- [Supabase password authentication](https://supabase.com/docs/guides/auth/passwords)
+- [Supabase private storage](https://supabase.com/docs/guides/storage/security/access-control)
+- [Railway Docker builds](https://docs.railway.com/builds/dockerfiles)
+- [Stripe subscription webhooks](https://docs.stripe.com/billing/subscriptions/webhooks)
+- [GitHub workflow artifacts](https://docs.github.com/en/actions/how-tos/writing-workflows/choosing-what-your-workflow-does/storing-and-sharing-data-from-a-workflow)

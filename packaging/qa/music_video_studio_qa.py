@@ -10,14 +10,18 @@ from __future__ import annotations
 
 import base64
 import functools
+import io
 import json
 import re
 import threading
 import time
 import uuid
+import wave
+from email import policy
+from email.parser import BytesParser
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from playwright.sync_api import sync_playwright
 
@@ -26,6 +30,41 @@ DIST = ROOT / "dist"
 OUT = ROOT / ".qa-evidence" / "music-video"
 USER = "ea511879-0a17-4f76-b4f4-482379d3e307"
 CODEC = "wav"
+
+# Six seconds of black H.264 video, 160x90, 1 fps, with fast-start metadata.
+# This tiny self-contained fixture avoids an FFmpeg dependency for browser QA.
+# Generated with: ffmpeg -f lavfi -i color=c=black:s=160x90:r=1 -t 6
+#   -c:v libx264 -preset ultrafast -pix_fmt yuv420p -movflags +faststart -an camera.mp4
+# Then copied with -bsf:v filter_units=remove_types=6 to omit encoder text.
+CAMERA_MP4 = base64.b64decode(
+    "AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAM7bW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6AAA"
+    "F3AAAQAAAQAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAA"
+    "AAAAAAAAAAAAAAAAAAAAAgAAAmZ0cmFrAAAAXHRraGQAAAADAAAAAAAAAAAAAAABAAAAAAAAF3AAAAAAAAAAAAAA"
+    "AAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAKAAAABaAAAAAAAkZWR0cwAAABxlbHN0"
+    "AAAAAAAAAAEAABdwAAAAAAABAAAAAAHebWRpYQAAACBtZGhkAAAAAAAAAAAAAAAAAABAAAABgABVxAAAAAAALWhk"
+    "bHIAAAAAAAAAAHZpZGUAAAAAAAAAAAAAAABWaWRlb0hhbmRsZXIAAAABiW1pbmYAAAAUdm1oZAAAAAEAAAAAAAAA"
+    "AAAAACRkaW5mAAAAHGRyZWYAAAAAAAAAAQAAAAx1cmwgAAAAAQAAAUlzdGJsAAAAuXN0c2QAAAAAAAAAAQAAAKlh"
+    "dmMxAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAKAAWgBIAAAASAAAAAAAAAABFUxhdmM2MS4xOS4xMDEgbGlieDI2"
+    "NAAAAAAAAAAAAAAAGP//AAAAL2F2Y0MBQsAK/+EAGGdCwAraCjfkwEQAAAMABAAAAwAIPEiagAEABGjOD8gAAAAQ"
+    "cGFzcAAAAAEAAAABAAAAFGJ0cnQAAAAAAAADsQAAAJIAAAAYc3R0cwAAAAAAAAABAAAABgAAQAAAAAAUc3RzcwAA"
+    "AAAAAAABAAAAAQAAABxzdHNjAAAAAAAAAAEAAAABAAAABgAAAAEAAAAsc3RzegAAAAAAAAAAAAAABgAAADwAAAAK"
+    "AAAACgAAAAoAAAAKAAAACgAAABRzdGNvAAAAAAAAAAEAAANrAAAAYXVkdGEAAABZbWV0YQAAAAAAAAAhaGRscgAA"
+    "AAAAAAAAbWRpcmFwcGwAAAAAAAAAAAAAAAAsaWxzdAAAACSpdG9vAAAAHGRhdGEAAAABAAAAAExhdmY2MS43LjEw"
+    "MwAAAAhmcmVlAAAAdm1kYXQAAAA4ZYiEOiYoAAkCycnJycnJycnJ111111111111111111111111111111111111"
+    "111111111111114AAAAGQZogFqB7AAAABkGaQBegewAAAAZBmmAXoHsAAAAGQZqAF6B7AAAABkGaoBegew=="
+)
+
+
+@functools.lru_cache(maxsize=1)
+def master_wav():
+    """Four seconds of valid PCM audio, matching the registered source metadata."""
+    output = io.BytesIO()
+    with wave.open(output, "wb") as audio:
+        audio.setnchannels(1)
+        audio.setsampwidth(2)
+        audio.setframerate(16000)
+        audio.writeframes(bytes(4 * 16000 * 2))
+    return output.getvalue()
 
 
 class Quiet(SimpleHTTPRequestHandler):
@@ -136,12 +175,13 @@ class MusicTransport:
                     {"document": self.timeline, "revision": self.revision} if self.timeline else []
                 )
             elif path == "/storage/v1/object/sign/autoclip-media":
-                # Signed URL presentation only. Video playback is allowed to
-                # request original local bytes via the fixture origin.
+                # Storage returns a path relative to /storage/v1. The SDK
+                # prefixes its own base URL; an absolute URL here becomes a
+                # malformed /storage/v1https://... preview request.
                 files = data.get("paths", [])
                 response = [
                     {
-                        "signedURL": "https://autoclipqa.supabase.co/qa-media/" + x,
+                        "signedURL": "/object/sign/autoclip-media/" + x + "?token=qa-only",
                         "path": x,
                         "error": None,
                     }
@@ -149,15 +189,60 @@ class MusicTransport:
                 ]
             elif path.startswith("/storage/v1/object/upload/sign/autoclip-media/"):
                 key = path.split("autoclip-media/", 1)[1]
-                self.uploads[key] = req.post_data_buffer or b""
+                uploaded = req.post_data_buffer or b""
+                content_type = req.headers.get("content-type", "")
+                if content_type.startswith("multipart/form-data"):
+                    # The browser SDK wraps File objects with cache-control in
+                    # multipart data. Store the file part, not its MIME envelope.
+                    message = BytesParser(policy=policy.default).parsebytes(
+                        ("Content-Type: " + content_type + "\r\n\r\n").encode() + uploaded
+                    )
+                    files = [part for part in message.iter_parts() if part.get_filename()]
+                    assert len(files) == 1, "Each signed upload must contain one media file"
+                    uploaded = files[0].get_payload(decode=True)
+                self.uploads[key] = uploaded
                 response = {"Key": "autoclip-media/" + key}
-            elif path.startswith("/qa-media/"):
-                # Browser signed media preview. Real source bytes need not be
-                # decoded by the fixture for file-picker/DOM assertions.
-                route.fulfill(status=200, content_type="application/octet-stream", body=b"")
+            elif path.startswith("/storage/v1/object/sign/autoclip-media/"):
+                # Native media controls parse these previews. Empty/fake file
+                # bodies leave duration non-finite and trigger WebKit's native
+                # Duration formatter. Serve the actual valid upload bytes.
+                key = unquote(path.removeprefix("/storage/v1/object/sign/autoclip-media/"))
+                audio = Path(key).suffix.lower() == ".wav"
+                body = self.uploads.get(key) or (master_wav() if audio else CAMERA_MP4)
+                headers = {
+                    "Access-Control-Allow-Origin": self.origin,
+                    "Accept-Ranges": "bytes",
+                }
+                status = 200
+                requested = re.fullmatch(r"bytes=(\d+)-(\d*)", req.headers.get("range", ""))
+                if requested:
+                    total = len(body)
+                    start = int(requested[1])
+                    end = min(int(requested[2]) if requested[2] else total - 1, total - 1)
+                    if start > end:
+                        route.fulfill(status=416, headers={"Content-Range": f"bytes */{total}"})
+                        return
+                    headers["Content-Range"] = f"bytes {start}-{end}/{total}"
+                    body, status = body[start : end + 1], 206
+                route.fulfill(
+                    status=status,
+                    content_type="audio/wav" if audio else "video/mp4",
+                    headers=headers,
+                    body=body,
+                )
                 return
+            elif path.startswith("/storage/"):
+                status = 404
+                self.errors.append("Unexpected storage request " + path)
+                response = {"detail": "Unimplemented QA storage route"}
         elif url.hostname == "cloud.test":
-            if path == "/v1/account":
+            if path == "/v1/compute":
+                response = {
+                    "cloud": {"available": True, "backend": "cpu"},
+                    "generation_enabled": False,
+                    "devices": [],
+                }
+            elif path == "/v1/account":
                 response = {
                     "user_id": USER,
                     "tier": "pro",
@@ -302,7 +387,14 @@ def run(engine="chromium", width=390, offline=False):
             )
             page = context.new_page()
             exceptions = []
-            page.on("pageerror", lambda e: exceptions.append(str(e)))
+
+            def page_error(error):
+                exceptions.append(str(error))
+                # Keep the native/application stack in CI logs; the strict
+                # no-page-errors assertion below remains unchanged.
+                print("PAGE_ERROR", str(error), getattr(error, "stack", ""), flush=True)
+
+            page.on("pageerror", page_error)
             page.goto(origin + "/#/new?mode=music", wait_until="domcontentloaded")
             page.get_by_role("heading", name="Create your music video").wait_for(timeout=14000)
             assert page.locator(".mv-style-card").count() == 14
@@ -314,8 +406,10 @@ def run(engine="chromium", width=390, offline=False):
             ), "Style cards must load the generated photographic thumbnail asset"
             if width > 850:
                 layout = page.evaluate("""() => {
-                  const a=document.querySelector('.mv-setup-screen .mv-assets').getBoundingClientRect();
-                  const b=document.querySelector('.mv-setup-screen .mv-director').getBoundingClientRect();
+                  const a=document.querySelector('.mv-setup-screen .mv-assets')
+                    .getBoundingClientRect();
+                  const b=document.querySelector('.mv-setup-screen .mv-director')
+                    .getBoundingClientRect();
                   return {height:Math.abs(a.height-b.height),width:Math.abs(a.width-b.width)}
                 }""")
                 assert layout["height"] < 3 and layout["width"] < 3, layout
@@ -324,7 +418,7 @@ def run(engine="chromium", width=390, offline=False):
             with page.expect_file_chooser(timeout=6500) as choice:
                 page.get_by_role("button", name="+ Upload song").click()
             choice.value.set_files(
-                {"name": "master.wav", "mimeType": "audio/wav", "buffer": b"RIFF" + bytes(100)}
+                {"name": "master.wav", "mimeType": "audio/wav", "buffer": master_wav()}
             )
             if offline:
                 page.get_by_role("alert").filter(has_text="uploading needs").wait_for(timeout=5000)
@@ -332,10 +426,29 @@ def run(engine="chromium", width=390, offline=False):
             else:
                 try:
                     page.get_by_label("Choose master song").wait_for(timeout=8000)
+                    # Exercise the signed URL all the way through the real SDK
+                    # and native decoder, rather than accepting a JSON response
+                    # accidentally masquerading as a media preview.
+                    page.wait_for_function(
+                        """() => {
+                          const audio = document.querySelector('.mv-audio');
+                          return audio && audio.readyState >= 1 &&
+                            Number.isFinite(audio.duration) && Math.abs(audio.duration - 4) < .05;
+                        }""",
+                        timeout=8000,
+                    )
                 except Exception:
                     print("ALERT_DEBUG", page.locator("[role=alert]").all_inner_texts(), flush=True)
                     print("UI_DEBUG", page.locator("body").inner_text()[:950], flush=True)
                     print("NETWORK_DEBUG", transport.events[-30:], transport.errors, flush=True)
+                    print(
+                        "MEDIA_DEBUG",
+                        page.locator("audio,video").evaluate_all(
+                            """els => els.map(el => ({src:el.currentSrc, duration:el.duration,
+                              readyState:el.readyState, error:el.error?.message}))"""
+                        ),
+                        flush=True,
+                    )
                     raise
                 page.get_by_role("button", name="+ Add videos / mass upload").click()
                 page.get_by_role("dialog", name="Add video footage").wait_for()
@@ -346,12 +459,12 @@ def run(engine="chromium", width=390, offline=False):
                         {
                             "name": "Adam.mp4",
                             "mimeType": "video/mp4",
-                            "buffer": b"ftyp" + bytes(100),
+                            "buffer": CAMERA_MP4,
                         },
                         {
                             "name": "Broll.mp4",
                             "mimeType": "video/mp4",
-                            "buffer": b"ftyp" + bytes(110),
+                            "buffer": CAMERA_MP4,
                         },
                     ]
                 )

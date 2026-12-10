@@ -5,10 +5,10 @@ import { useStudio } from '../studio'
 import { Ingest } from './Ingest'
 import { PodcastStudio } from './PodcastStudio'
 import { SceneStudio } from './SceneStudio'
-import { MusicVideoStudio } from './MusicVideoStudio'
 import { CloudModePanel } from '../cloud/CloudProjectMode'
+import { generationEnabled } from '../cloud/Compute'
 
-const modes = [
+const allModes = [
   {
     id: 'clips',
     title: 'Clips',
@@ -31,10 +31,11 @@ const modes = [
     id: 'music',
     title: 'Music video',
     icon: 'film',
-    help: 'Plan shots around your song, generate the visuals, and assemble the finished music video.',
+    help: 'Arrange your footage to the song with timed cuts, transitions and individual shot color.',
   },
 ] as const
-type Mode = (typeof modes)[number]['id']
+type Mode = (typeof allModes)[number]['id']
+const modes = allModes.filter(mode => generationEnabled || mode.id !== 'video')
 
 export function NewProject() {
   const { profile, error, refresh } = useStudio()
@@ -155,7 +156,7 @@ function ProjectModes({cloudMode=false}:{cloudMode?:boolean}) {
             ) : m.id === 'video' ? (
               <SceneStudio />
             ) : (
-              <MusicVideoStudio />
+              <section className="ac-panel ac-form"><h2>Music Video Studio</h2><p>Arrange existing camera takes around your finished song, then refine timing, transitions and color in the shared editor. Choose this computer for CPU or GPU processing, or use online cloud processing.</p><p className="ac-muted">The connected workspace requires an internet connection to synchronize source media, projects and exports with your website account.</p><a className="btn btn-primary" href="/online#/new?mode=music">Open connected Music Video Studio</a></section>
             ))}
         </section>
       ))}

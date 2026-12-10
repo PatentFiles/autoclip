@@ -178,11 +178,17 @@ def process(job, folder):
         clip_destinations(job, owner, uid, (output_path, target)) if operation == "clip" else []
     )
     if operation == "music-video":
-        from music_video import worker_render
+        if __package__:
+            from ..music_video import worker_render
+        else:
+            from music_video import worker_render
 
         return worker_render(job, folder, download, storage_url, upload_result)
     if operation == "podcast-session":
-        from studio import render_session
+        if __package__:
+            from .studio import render_session
+        else:
+            from studio import render_session
 
         return render_session(
             job, folder, target, output_path, download, storage_url, upload_result
@@ -196,7 +202,10 @@ def process(job, folder):
         ):
             raise ValueError("Invalid generation settings.")
         if operation == "generate-video":
-            from wan import generate_text
+            if __package__:
+                from .wan import generate_text
+            else:
+                from wan import generate_text
 
             generate_text(folder, result, job["prompt"], duration, job["aspect"])
             measured = measured_output_duration(result)
@@ -281,7 +290,10 @@ def process(job, folder):
     if len(ranges) > 100 or any(not 0 <= r["start"] < r["end"] <= seconds for r in ranges):
         raise ValueError("A sponsor range is outside the recording.")
     if operation == "animate-scene":
-        from wan import generate_scene
+        if __package__:
+            from .wan import generate_scene
+        else:
+            from wan import generate_scene
 
         generate_scene(folder, result, job["prompt"], duration, job["aspect"], source)
     elif operation == "podcast":
@@ -335,7 +347,10 @@ def process(job, folder):
             if not item.is_file() or item.stat().st_size <= 0:
                 raise ValueError("A highlighted media file was not rendered.")
             if job.get("production"):
-                from production import finish
+                if __package__:
+                    from .production import finish
+                else:
+                    from production import finish
 
                 branded = folder / f"branded-clip-{index + 1}"
                 branded.mkdir(exist_ok=True)
@@ -359,7 +374,10 @@ def process(job, folder):
     else:
         raise ValueError("Unexpected media operation.")
     if operation == "podcast" and job.get("production"):
-        from production import finish
+        if __package__:
+            from .production import finish
+        else:
+            from production import finish
 
         result = finish(result, folder, job["production"], download)
     measured = measured_output_duration(result) if operation == "animate-scene" else None
@@ -387,12 +405,15 @@ def render_clip(source, destination, job, ranges):
             raise ValueError("Unknown worker speech model provider.")
         cfg.active_provider = provider
         cfg.clips.highlight_mode = "speech"
+    elif os.environ.get("AUTOCLIP_WORKER_DIALOGUE_MODE") == "transcript":
+        cfg.clips.highlight_mode = "transcript"
+        cfg.whisper.model = os.environ.get("AUTOCLIP_WORKER_WHISPER_MODEL", "small")
     else:
         cfg.clips.highlight_mode = "visual"
         cfg.export.caption_style = "none"
     cfg.export.ratio = job["aspect"]
     cfg.clips.max_clips = int(job.get("max_clips", 1))
-    cfg.export.prefer_hardware_encoder = False
+    cfg.export.prefer_hardware_encoder = os.getenv("AUTOCLIP_COMPUTE_HARDWARE", "cpu") != "cpu"
     db.init()
     src = ingest.ingest_file(source)
     store.create_source(src)
@@ -440,9 +461,64 @@ def handler(event):
         folder = Path(d)
         request = folder / "request.json"
         request.write_text(json.dumps(job), encoding="utf8")
-        env = {**os.environ, "AUTOCLIP_HOME": str(folder / "studio")}
+        # Child media decoders need storage tickets, not server credentials.
+        # Explicit allowlist prevents Supabase/DB/Stripe/provider secrets from
+        # entering native parsers, subprocess diagnostics or user workspaces.
+        allowed = {
+            "PATH",
+            "HOME",
+            "USERPROFILE",
+            "LOCALAPPDATA",
+            "APPDATA",
+            "TEMP",
+            "TMP",
+            "TMPDIR",
+            "SYSTEMROOT",
+            "SystemRoot",
+            "WINDIR",
+            "COMSPEC",
+            "PATHEXT",
+            "LANG",
+            "LC_ALL",
+            "LD_LIBRARY_PATH",
+            "DYLD_LIBRARY_PATH",
+            "CUDA_VISIBLE_DEVICES",
+            "OMP_NUM_THREADS",
+            "OPENBLAS_NUM_THREADS",
+            "MKL_NUM_THREADS",
+            "VECLIB_MAXIMUM_THREADS",
+            "WAN_MODELS_DIR",
+            "WAN_COMFY_HOME",
+            "WAN_TEXT_MODEL",
+            "WAN_SCENE_MODEL",
+            "PYTHONPATH",
+            "PYTHONUTF8",
+            "PYTHONUNBUFFERED",
+            "HF_HOME",
+            "HUGGINGFACE_HUB_CACHE",
+            "XDG_CACHE_HOME",
+            "FFMPEG_PATH",
+            "FFPROBE_PATH",
+            "SUPABASE_URL",
+            "ENABLE_ULTRA_HIGH_RES_MUSIC",
+            "PODCAST_WHISPER_MODEL",
+            "PODCAST_WHISPER_DEVICE",
+            "PODCAST_WHISPER_COMPUTE",
+            "AUTOCLIP_WORKER_SPEECH_PROVIDER",
+            "AUTOCLIP_WORKER_DIALOGUE_MODE",
+            "AUTOCLIP_WORKER_WHISPER_MODEL",
+        }
+        env = {k: v for k, v in os.environ.items() if k in allowed}
+        hardware = job.get("hardware", "cpu")
+        if hardware not in {"auto", "cpu", "gpu"}:
+            return {"error": "Invalid hardware selection."}
+        env.update(AUTOCLIP_HOME=str(folder / "studio"), AUTOCLIP_COMPUTE_HARDWARE=hardware)
         proc = subprocess.Popen(
-            [sys.executable, __file__, "--render", str(folder)],
+            (
+                [sys.executable, "-m", "cloud.worker.handler", "--render", str(folder)]
+                if __package__
+                else [sys.executable, __file__, "--render", str(folder)]
+            ),
             env=env,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,

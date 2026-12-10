@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { Production } from './Production'
+import { ProcessingPanel, useCompute, computeQuery, computeBody, generationEnabled, type ComputeSelection } from './Compute'
 import { auth, call, names, providers, type Account, type Job } from './client'
 
-type Payload = {
+type Payload = Partial<ComputeSelection> & {
   request_id: string
   capability: string
   funding: 'company' | 'byok'
@@ -48,7 +49,9 @@ export function CloudCreate({
   account: Account
   onJob: () => void
 }) {
-  const caps = account.capabilities
+  const compute = useCompute()
+  const computeKey = computeQuery(compute.selection)
+  const caps = account.capabilities.filter(c => generationEnabled || !['runpod-video','runpod-scene','higgsfield-video','higgsfield-edit'].includes(c.id))
   const [id, setId] = useState(
       caps.find((c) => c.company || c.byok)?.id ?? caps[0]?.id ?? '',
     ),
@@ -78,7 +81,8 @@ export function CloudCreate({
   const personal = Boolean(
     cap?.byok && account.providers.includes(cap.provider),
   )
-  const available = paid && (funding === 'company' ? cap?.company : personal)
+  const local = ['runpod-clip','runpod-podcast'].includes(id) && compute.selection.compute_target === 'local'
+  const available = paid && (local ? compute.ready : funding === 'company' ? cap?.company : personal)
   const bounded = cap
     ? Math.max(cap.min_seconds, Math.min(cap.max_seconds, seconds))
     : seconds
@@ -86,6 +90,7 @@ export function CloudCreate({
   const runpod = id === 'runpod-clip' || id === 'runpod-podcast'
   const [overLimit, setOverLimit] = useState(false)
   const locked = !!busy
+  useEffect(() => { setQuote(null) }, [computeKey])
   useEffect(() => {
     setOverLimit(false)
     if (!file || !runpod || online || !cap) return
@@ -132,7 +137,8 @@ export function CloudCreate({
       const body: Payload = {
         request_id: crypto.randomUUID(),
         capability: id,
-        funding,
+        funding: local ? 'company' : funding,
+        ...(runpod ? computeBody(compute.selection) : {}),
         prompt: prompt.trim(),
         seconds: bounded,
         aspect,
@@ -199,6 +205,7 @@ export function CloudCreate({
       <h1>Create a project</h1>
       <section className="wc-form">
         <h2>New job</h2>
+        {runpod && <ProcessingPanel disabled={locked}/>}
         <fieldset disabled={locked}>
           <label>
             What would you like to make?
@@ -225,7 +232,7 @@ export function CloudCreate({
           </label>
           {cap && (
             <>
-              <label>
+              {!local && <label>
                 Payment source
                 <select
                   value={funding}
@@ -242,7 +249,7 @@ export function CloudCreate({
                     </option>
                   )}
                 </select>
-              </label>
+              </label>}
               {id === 'runpod-clip' && (
                 <label>
                   Source
@@ -403,6 +410,8 @@ export function CloudCreate({
           <p>
             {!paid ? (
               <a href="#billing">Choose a plan to start a hosted job.</a>
+            ) : local ? (
+              'Choose an online computer in Processing to start a local job.'
             ) : cap?.byok && !personal ? (
               <a href="#keys">
                 Connect your provider key to use your own balance.
@@ -415,8 +424,7 @@ export function CloudCreate({
         {quote ? (
           <div className="wc-quote">
             <strong>
-              {quote.credits} {quote.credits === 1 ? 'credit' : 'credits'} from
-              your balance
+              {quote.credits} {local ? 'cloud processing credits · Local' : (quote.credits === 1 ? 'credit' : 'credits') + ' from your balance'}
             </strong>
             {funding === 'byok' && (
               <p>Your provider bills its own usage separately.</p>

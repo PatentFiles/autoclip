@@ -47,8 +47,15 @@ def ranked_frames(path: Path) -> list[dict]:
         if count < 1 or not math.isfinite(fps) or fps <= 0:
             raise ValueError("The exported video has no readable frames.")
         frames = []
-        detector = cv2.CascadeClassifier(
-            str(Path(cv2.data.haarcascades) / "haarcascade_frontalface_default.xml")
+        # Some OpenCV wheels omit the legacy cascade API or bundled XML data.
+        # Faces are only a ranking bonus; frame quality and diversity still
+        # produce useful cover suggestions when that optional detector is absent.
+        classifier = getattr(cv2, "CascadeClassifier", None)
+        cascades = getattr(getattr(cv2, "data", None), "haarcascades", None)
+        detector = (
+            classifier(str(Path(cascades) / "haarcascade_frontalface_default.xml"))
+            if callable(classifier) and cascades
+            else None
         )
         for index in np.unique(np.linspace(0, count - 1, min(count, 24)).astype(int)):
             video.set(cv2.CAP_PROP_POS_FRAMES, int(index))
@@ -67,7 +74,11 @@ def ranked_frames(path: Path) -> list[dict]:
             detail = min(1, math.log1p(cv2.Laplacian(gray, cv2.CV_64F).var()) / 7)
             exposure = 1 - abs(float(gray.mean()) - 125) / 135
             contrast = min(1, gray.std() / 55)
-            faces = detector.detectMultiScale(gray, 1.18, 4) if not detector.empty() else ()
+            faces = (
+                detector.detectMultiScale(gray, 1.18, 4)
+                if detector is not None and not detector.empty()
+                else ()
+            )
             score = 0.32 * detail + 0.32 * exposure + 0.18 * contrast + 0.18 * bool(len(faces))
             frames.append((score, int(index), signature))
         selected = []

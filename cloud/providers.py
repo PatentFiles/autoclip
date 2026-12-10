@@ -149,6 +149,101 @@ def muted_upload(client, job, key):
         return ticket["public_url"]
 
 
+def worker_input(job):
+    """Sign the same owner-scoped render manifest for CPU, desktop or RunPod workers."""
+    kind, order = job["capability"], job["payload"]
+    prompt, seconds = order.get("prompt", ""), order["seconds"]
+    # Both URLs are scoped to one object. Workers receive no database or customer key.
+    try:
+        source = (
+            gateway.signed(order["source_path"], ttl=2 * 3600)[0]
+            if order.get("source_path")
+            else None
+        )
+        output, _ = gateway.signed(outpath(job), upload=True)
+        production = None
+        if order.get("production"):
+            from .production import worker_manifest
+
+            production = worker_manifest(order["production"], gateway.signed)
+    except Exception as exc:
+        raise Rejected("Private input or output tickets are unavailable.") from exc
+    timeout = int(
+        os.getenv(
+            "AUTOCLIP_RENDER_TIMEOUT_SECONDS", os.getenv("RUNPOD_MAX_RUNTIME_SECONDS", "1800")
+        )
+    )
+    value = {
+        "operation": kind.split("-", 1)[1],
+        "source_url": source,
+        "output_url": output,
+        "output_path": outpath(job),
+        "max_source_seconds": seconds,
+        "aspect": order["aspect"],
+        "prompt": prompt,
+        "job_id": str(job["id"]),
+        "max_runtime_seconds": timeout,
+        "sponsor_ranges": order.get("sponsor_ranges", []),
+    }
+    if production:
+        value["production"] = production
+    if kind == "runpod-clip" and int(order.get("max_clips", 1)) > 1:
+        count = int(order["max_clips"])
+        if not 1 <= count <= 20:
+            raise Rejected("Too many clip outputs requested.")
+        value["max_clips"] = count
+        value["clip_outputs"] = [
+            {
+                "path": f"{job['user_id']}/outputs/{job['id']}-{i}.mp4",
+                "upload_url": gateway.signed(
+                    f"{job['user_id']}/outputs/{job['id']}-{i}.mp4", upload=True
+                )[0],
+            }
+            for i in range(2, count + 1)
+        ]
+    if kind == "runpod-music":
+        manifest = order.get("music")
+        if not isinstance(manifest, dict) or not isinstance(manifest.get("assets"), list):
+            raise Rejected("The signed music video edit manifest is missing.")
+        value["operation"] = "music-video"
+        value["music"] = {
+            **manifest,
+            "assets": [
+                {**asset, "source_url": gateway.signed(asset["path"], ttl=2 * 3600)[0]}
+                for asset in manifest["assets"]
+            ],
+        }
+        value["output_format"] = order["music_format"]
+        value["max_source_seconds"] = min(360, seconds + 1)
+    if kind == "runpod-podcast" and order.get("studio"):
+        studio = order["studio"]
+        value["operation"] = "podcast-session"
+        value["studio_settings"] = studio["settings"]
+        value["studio_timeline"] = studio.get("timeline")
+        value["studio_recordings"] = [
+            {**r, "source_url": gateway.signed(r["path"], ttl=2 * 3600)[0]}
+            for r in studio["recordings"]
+        ]
+        if studio.get("production"):
+            from .production import worker_manifest
+
+            value["production"] = worker_manifest(studio["production"], gateway.signed)
+        value.pop("source_url", None)
+    if kind in ("runpod-video", "runpod-scene"):
+        value.update(
+            operation="generate-video" if kind == "runpod-video" else "animate-scene",
+            output_seconds=seconds,
+            max_source_seconds=7200,
+        )
+    if not source:
+        value.pop("source_url", None)
+    if order.get("youtube_video_id"):
+        value.pop("source_url", None)
+        value["youtube_video_id"] = order["youtube_video_id"]
+    value["hardware"] = order.get("hardware", "auto")
+    return value
+
+
 def submit(client, job, key):
     kind = job["capability"]
     order = job["payload"]
@@ -156,89 +251,8 @@ def submit(client, job, key):
     prompt = order["prompt"]
     seconds = order["seconds"]
     if kind.startswith("runpod-"):
-        # Both URLs are scoped to one object. The GPU worker receives no database or customer key.
-        try:
-            source = (
-                gateway.signed(order["source_path"], ttl=2 * 3600)[0]
-                if order.get("source_path")
-                else None
-            )
-            output, _ = gateway.signed(outpath(job), upload=True)
-            production = None
-            if order.get("production"):
-                from .production import worker_manifest
-
-                production = worker_manifest(order["production"], gateway.signed)
-        except Exception as exc:
-            raise Rejected("Private input or output tickets are unavailable.") from exc
-        timeout = int(os.getenv("RUNPOD_MAX_RUNTIME_SECONDS", "1800"))
-        value = {
-            "operation": kind.split("-", 1)[1],
-            "source_url": source,
-            "output_url": output,
-            "output_path": outpath(job),
-            "max_source_seconds": seconds,
-            "aspect": order["aspect"],
-            "prompt": prompt,
-            "job_id": str(job["id"]),
-            "max_runtime_seconds": timeout,
-            "sponsor_ranges": order.get("sponsor_ranges", []),
-        }
-        if production:
-            value["production"] = production
-        if kind == "runpod-clip" and int(order.get("max_clips", 1)) > 1:
-            count = int(order["max_clips"])
-            if not 1 <= count <= 20:
-                raise Rejected("Too many clip outputs requested.")
-            value["max_clips"] = count
-            value["clip_outputs"] = [
-                {
-                    "path": f"{job['user_id']}/outputs/{job['id']}-{i}.mp4",
-                    "upload_url": gateway.signed(
-                        f"{job['user_id']}/outputs/{job['id']}-{i}.mp4", upload=True
-                    )[0],
-                }
-                for i in range(2, count + 1)
-            ]
-        if kind == "runpod-music":
-            manifest = order.get("music")
-            if not isinstance(manifest, dict) or not isinstance(manifest.get("assets"), list):
-                raise Rejected("The signed music video edit manifest is missing.")
-            value["operation"] = "music-video"
-            value["music"] = {
-                **manifest,
-                "assets": [
-                    {**asset, "source_url": gateway.signed(asset["path"], ttl=2 * 3600)[0]}
-                    for asset in manifest["assets"]
-                ],
-            }
-            value["output_format"] = order["music_format"]
-            value["max_source_seconds"] = min(360, seconds + 1)
-        if kind == "runpod-podcast" and order.get("studio"):
-            studio = order["studio"]
-            value["operation"] = "podcast-session"
-            value["studio_settings"] = studio["settings"]
-            value["studio_timeline"] = studio.get("timeline")
-            value["studio_recordings"] = [
-                {**r, "source_url": gateway.signed(r["path"], ttl=2 * 3600)[0]}
-                for r in studio["recordings"]
-            ]
-            if studio.get("production"):
-                from .production import worker_manifest
-
-                value["production"] = worker_manifest(studio["production"], gateway.signed)
-            value.pop("source_url", None)
-        if kind in ("runpod-video", "runpod-scene"):
-            value.update(
-                operation="generate-video" if kind == "runpod-video" else "animate-scene",
-                output_seconds=seconds,
-                max_source_seconds=7200,
-            )
-        if not source:
-            value.pop("source_url", None)
-        if order.get("youtube_video_id"):
-            value.pop("source_url", None)
-            value["youtube_video_id"] = order["youtube_video_id"]
+        value = worker_input(job)
+        timeout = value["max_runtime_seconds"]
         response = checked(
             client.post(
                 f"{RUNPOD}/{identifier(model)}/run",
@@ -466,54 +480,58 @@ def poll(client, job, key):
             raise Rejected("Provider reported " + state + ".")
         if state == "completed":
             result = data.get("output") or {}
-            if result.get("path") != outpath(job):
-                raise Rejected("Worker did not produce the assigned output file.")
-            verified = {"path": outpath(job)}
-            if kind in ("runpod-clip", "runpod-podcast") and "source_seconds" in result:
-                sec = float(result["source_seconds"])
-                if not math.isfinite(sec) or sec <= 0:
-                    raise ValueError("Invalid worker source duration")
-                if sec > float(job["payload"]["seconds"]) + 0.1:
-                    raise Rejected("Measured source duration exceeds the reserved maximum.")
-                verified["source_seconds"] = sec
-            if kind == "runpod-music":
-                from . import music_video
-
-                try:
-                    details = music_video.check_worker_receipt(job, result)
-                except (ValueError, TypeError, KeyError) as exc:
-                    raise Rejected("Music video worker receipt validation failed.") from exc
-                verified.update(details)
-            if kind in ("runpod-video", "runpod-scene") and "duration" in result:
-                duration = float(result["duration"])
-                if (
-                    not math.isfinite(duration)
-                    or duration <= 0
-                    or duration > float(job["payload"]["seconds"]) + 1
-                ):
-                    raise Rejected("The generated video duration did not match the job.")
-                verified["duration"] = duration
-                verified["kind"] = "video"
-            if kind == "runpod-clip":
-                try:
-                    verified.update(validated_clip_receipt(job, result))
-                except (InvalidClipReceipt, InvalidMediaReceipt) as exc:
-                    raise Rejected(
-                        "The worker returned invalid or unowned highlight outputs."
-                    ) from exc
-            if kind == "runpod-podcast" and job["payload"].get("studio"):
-                # A paid studio result must include measurable, owner-validated
-                # edit decisions. Never charge for a bare output path that
-                # cannot initialize the promised editor or downstream clips.
-                try:
-                    verified.update(
-                        validated_studio_receipt(
-                            result, job["payload"]["studio"], int(job["payload"]["seconds"])
-                        )
-                    )
-                except InvalidMediaReceipt as exc:
-                    raise Rejected(
-                        "The completed podcast failed media receipt validation."
-                    ) from exc
-            return verified
+            return validate_worker_result(job, result)
     return None
+
+
+def validate_worker_result(job, result):
+    """A desktop is untrusted: apply exactly the hosted provider receipt checks."""
+    if not isinstance(result, dict):
+        raise Rejected("Unexpected worker receipt.")
+    kind = job["capability"]
+    if result.get("path") != outpath(job):
+        raise Rejected("Worker did not produce the assigned output file.")
+    verified = {"path": outpath(job)}
+    if kind in ("runpod-clip", "runpod-podcast") and "source_seconds" in result:
+        sec = float(result["source_seconds"])
+        if not math.isfinite(sec) or sec <= 0:
+            raise ValueError("Invalid worker source duration")
+        if sec > float(job["payload"]["seconds"]) + 0.1:
+            raise Rejected("Measured source duration exceeds the reserved maximum.")
+        verified["source_seconds"] = sec
+    if kind == "runpod-music":
+        from . import music_video
+
+        try:
+            details = music_video.check_worker_receipt(job, result)
+        except (ValueError, TypeError, KeyError) as exc:
+            raise Rejected("Music video worker receipt validation failed.") from exc
+        verified.update(details)
+    if kind in ("runpod-video", "runpod-scene") and "duration" in result:
+        duration = float(result["duration"])
+        if (
+            not math.isfinite(duration)
+            or duration <= 0
+            or duration > float(job["payload"]["seconds"]) + 1
+        ):
+            raise Rejected("The generated video duration did not match the job.")
+        verified["duration"] = duration
+        verified["kind"] = "video"
+    if kind == "runpod-clip":
+        try:
+            verified.update(validated_clip_receipt(job, result))
+        except (InvalidClipReceipt, InvalidMediaReceipt) as exc:
+            raise Rejected("The worker returned invalid or unowned highlight outputs.") from exc
+    if kind == "runpod-podcast" and job["payload"].get("studio"):
+        # A paid studio result must include measurable, owner-validated
+        # edit decisions. Never charge for a bare output path that
+        # cannot initialize the promised editor or downstream clips.
+        try:
+            verified.update(
+                validated_studio_receipt(
+                    result, job["payload"]["studio"], int(job["payload"]["seconds"])
+                )
+            )
+        except InvalidMediaReceipt as exc:
+            raise Rejected("The completed podcast failed media receipt validation.") from exc
+    return verified

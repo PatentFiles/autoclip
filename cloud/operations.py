@@ -88,6 +88,34 @@ def deployment_problems(env: Mapping[str, str] | None = None) -> list[str]:
         if raw and not _https_origin(raw):
             problems.append(name + ": HTTPS base URL required")
 
+    for origin in config.get("WEB_ORIGINS", "").split(","):
+        if origin.strip() and not _https_origin(origin.strip()):
+            problems.append("WEB_ORIGINS: exact HTTPS base URLs required")
+    if config.get("AUTOCLIP_EDITING_BACKEND", "cpu") not in ("cpu", "runpod"):
+        problems.append("AUTOCLIP_EDITING_BACKEND: cpu or runpod required")
+    for flag in (
+        "AUTOCLIP_CPU_WORKER_ENABLED",
+        "AUTOCLIP_DESKTOP_ENABLED",
+        "AUTOCLIP_ENABLE_GENERATION",
+    ):
+        if config.get(flag, "0") not in ("0", "1"):
+            problems.append(flag + ": must be 0 or 1")
+
+    if (
+        config.get("AUTOCLIP_EDITING_BACKEND", "cpu") == "cpu"
+        and config.get("AUTOCLIP_CPU_WORKER_ENABLED") == "1"
+    ):
+        cpu_token = config.get("AUTOCLIP_CPU_WORKER_TOKEN", "")
+        if (
+            len(cpu_token) < 32
+            or len(cpu_token) > 256
+            or not cpu_token.isascii()
+            or any(c.isspace() for c in cpu_token)
+        ):
+            problems.append(
+                "AUTOCLIP_CPU_WORKER_TOKEN: dedicated random token of 32-256 characters required"
+            )
+
     dsn = config.get("DATABASE_URL", "")
     if dsn:
         try:

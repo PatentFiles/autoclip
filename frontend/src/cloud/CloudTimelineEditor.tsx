@@ -1,3 +1,4 @@
+import { ProcessingPanel, useCompute, computeQuery, computeBody } from './Compute'
 import {useCallback,useEffect,useMemo,useRef,useState,type ChangeEvent} from 'react'
 import {Link,useParams} from 'react-router-dom'
 import {Timeline,type TimelineState} from '@xzdarcy/react-timeline-editor'
@@ -66,6 +67,8 @@ export function TimelineFeatureDemo() {
 }
 export function CloudTimelineEditor(){
   const {projectId}=useParams(),session=useCloudSession(),db=cloudDatabase()
+  const compute=useCompute()
+  const computeKey=computeQuery(compute.selection)
   const {balance}=useCloudBalance(session)
   const tier=balance?.paid_until&&new Date(balance.paid_until).getTime()>Date.now()?balance.tier:'free'
   const permitted=['pro','business','enterprise_launch','enterprise_agency','enterprise_network'].includes(tier)
@@ -84,6 +87,7 @@ export function CloudTimelineEditor(){
   const [error,setError]=useState(''),[notice,setNotice]=useState('')
   const [busy,setBusy]=useState(false),[quote,setQuote]=useState<number|null>(null)
   const request=useRef('')
+  useEffect(()=>{setQuote(null);request.current=''},[computeKey])
   const duration=useMemo(()=>Math.max(document.duration,
     ...document.tracks.flatMap(row=>row.actions.map(a=>a.end)),0),[document])
   const currentCaption=document.captions.find(c=>time>=c.start&&time<c.end)
@@ -241,20 +245,20 @@ export function CloudTimelineEditor(){
     if(dirty){setError('Save the current timeline changes before requesting a revised render.');return}
     setBusy(true);setError('')
     try{
-      const res=await call<{credits:number}>(session,'/v1/studio/projects/'+projectId+'/quote')
+      const res=await call<{credits:number}>(session,'/v1/studio/projects/'+projectId+'/quote?'+computeKey)
       setQuote(res.credits)
     }catch(e){setError(String(e))}
     finally{setBusy(false)}
   }
   async function renderRevision(){
-    if(!projectId||!quote)return
+    if(!projectId||quote===null)return
     setBusy(true);setError('');setNotice('')
     try{
       const answer=await call<{job_id:string}>(session,'/v1/studio/projects/'+projectId+'/render','POST',
         {request_id:request.current||(request.current=crypto.randomUUID()),
-          max_credits:quote,use_pro_timeline:true})
+          max_credits:quote,use_pro_timeline:true,...computeBody(compute.selection)})
       setNotice('Revised podcast render queued: '+answer.job_id+'. Reopen the project to see progress.')
-      setQuote(null)
+      setQuote(null);request.current=''
     }catch(e){setError(String(e))}
     finally{setBusy(false)}
   }
@@ -327,10 +331,11 @@ export function CloudTimelineEditor(){
             style={{height:Math.max(230,document.tracks.length*49+60)}}/>
         </div>
       </div>
+      {project.kind==='podcast'&&<ProcessingPanel disabled={busy}/>}
       <div className="wc-buttons"><button className="btn btn-primary" disabled={busy||!dirty} onClick={()=>{void save()}}>{busy?'Saving…':'Save timeline'}</button>
-        {project.kind==='podcast'&&<button className="btn btn-ghost" disabled={busy||!configured} onClick={()=>{void quoteRevision()}}>Get revised render quote</button>}
+        {project.kind==='podcast'&&<button className="btn btn-ghost" disabled={busy||!configured||!compute.ready} onClick={()=>{void quoteRevision()}}>Get revised render quote</button>}
       </div>
-      {quote!==null&&<div className="ac-render-price"><strong>{quote.toLocaleString()} credits</strong>
+      {quote!==null&&<div className="ac-render-price"><strong>{quote.toLocaleString()} {compute.selection.compute_target==='local'?'cloud processing credits · Local':'credits'}</strong>
         <small>Reapply saved edit cuts and render new finished podcast.</small>
         <button className="btn btn-primary" disabled={busy} onClick={()=>{void renderRevision()}}>Confirm revised render</button>
       </div>}

@@ -1,4 +1,4 @@
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
 import pytest
 from autoclip import db
@@ -146,7 +146,9 @@ def test_cancel_and_stale_cover(clip, monkeypatch):
     draft = Draft(
         ids=["clip"],
         exports={"clip": "render"},
-        first=(datetime.now(UTC) + timedelta(seconds=1)).strftime("%Y-%m-%dT%H:%M"),
+        # This test needs an already-due job. Adding a second before rounding
+        # could select the next minute and leave run_one() correctly waiting.
+        first=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M"),
         timezone="UTC",
         options={target: {"privacy": "private", "made_for_kids": False}},
         assignments={"clip": [target]},
