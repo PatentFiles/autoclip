@@ -213,7 +213,7 @@ with sync_playwright() as pw:
         )
         transport = Transport(origin)
 
-        def isolate(route, fixture=transport):
+        def isolate(route, _request=None, *, fixture=transport):
             target = urlsplit(route.request.url)
             # Only our loopback static fixture may use the network. All other
             # requests, including an unexpected HTTP origin, stay intercepted.
@@ -295,4 +295,6 @@ with sync_playwright() as pw:
         )
         browser.close()
 server.shutdown()
+# This file exists only after both viewport runs finish their assertions.
+(OUT / "results.json").write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
 print(json.dumps(results, indent=2))
