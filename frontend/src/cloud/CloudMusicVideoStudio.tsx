@@ -810,7 +810,7 @@ export function CloudMusicVideoStudio({editorOnly=false}:{editorOnly?:boolean}){
                 <span key={i} style={{left:i*10*pixelsPerSecond}}>{fmt(i*10)}</span>)}
             {(doc.beat_analysis.beat_times||[]).map((b,i)=><i className="mv-beat-mark" key={i} style={{left:b*pixelsPerSecond}}/>)}
             </div>
-            <div className="mv-title-track" style={{width:timelineWidth}} aria-label="Title overlay track">
+            <div className="mv-title-track" style={{width:timelineWidth}} role="group" aria-label="Title overlay track">
               {(doc.titles||[]).map(t=><button type="button" key={t.id} className={'mv-title-item '+(titleId===t.id?'active':'')} style={{left:t.start*pixelsPerSecond,width:Math.max(1,(t.end-t.start)*pixelsPerSecond)}} onClick={()=>{setTitleId(t.id);seek(t.start)}}>{t.text}</button>)}
             </div>
             <div className="mv-time-grid" style={{width:timelineWidth,minWidth:0}}>
