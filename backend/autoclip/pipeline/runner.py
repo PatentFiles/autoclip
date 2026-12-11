@@ -175,7 +175,10 @@ class PipelineRunner:
         try:
             # Queue, CLI and monitor jobs can wait between submission and execution.
             # A job with saved highlights can finish rendering completely offline.
-            if self.settings.clips.highlight_mode == "visual" and not self.source.has_video:
+            if (
+                self.settings.clips.highlight_mode in {"visual", "music"}
+                and not self.source.has_video
+            ):
                 raise PipelineError("Visual highlights need a video track.", stage=Stage.PREPARE)
             if (
                 self.source.has_audio
@@ -190,7 +193,9 @@ class PipelineRunner:
             transcript = self._stage_transcribe(audio)
             silences = (
                 self._load_or_detect_silences(audio)
-                if audio and transcript.words and self.settings.clips.highlight_mode == "speech"
+                if audio
+                and transcript.words
+                and self.settings.clips.highlight_mode in {"speech", "transcript"}
                 else []
             )
             clips = await self._stage_highlights(transcript, silences)
@@ -245,7 +250,7 @@ class PipelineRunner:
             return transcript
 
         skip_asr = (
-            self.settings.clips.highlight_mode == "visual"
+            self.settings.clips.highlight_mode in {"visual", "music"}
             and self.settings.export.caption_style == "none"
         )
         if audio is None or skip_asr:
@@ -311,7 +316,7 @@ class PipelineRunner:
             self._finish_stage(stage)
             return existing
 
-        if self.settings.clips.highlight_mode == "visual" or not transcript.words:
+        if self.settings.clips.highlight_mode in {"visual", "music"} or not transcript.words:
             from . import visual_highlights
 
             self._emit(stage, 0.0, "Finding visual highlights on this computer")
@@ -384,7 +389,10 @@ class PipelineRunner:
 
         # Selecting local visual highlights must work on a clean offline desktop.
         # Reuse a face model already cached here; otherwise use the centred frame.
-        if self.settings.clips.highlight_mode in {"visual", "transcript"} or not transcript.words:
+        if (
+            self.settings.clips.highlight_mode in {"visual", "transcript", "music"}
+            or not transcript.words
+        ):
             config.centre_only = not models.is_available("face_landmarker")
 
         sponsor_ranges = sponsorship.read_ranges(self.source.id)

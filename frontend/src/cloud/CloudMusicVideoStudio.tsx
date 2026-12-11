@@ -16,10 +16,15 @@ type Shot={
   transition:string;transition_seconds:number;grade:Grade;sync:string
 }
 type Cue={id:string;start:number;end:number;text:string}
+type TitleOverlay=Cue&{font:string;size:number;color:string;opacity:number;background:string;background_opacity:number;x:number;y:number;effect:'none'|'fade'}
+const titleFonts=['Arial','DejaVu Sans','Liberation Serif','DejaVu Sans Mono']
+const frame=(t:number)=>Math.round(t*30)/30
+const ms=(t:number)=>+t.toFixed(3)
+const rgba=(hex:string,opacity:number)=>hex+Math.round(opacity*255).toString(16).padStart(2,'0')
 type Doc={
   version:2;type:'music_video';song_id:string;duration:number;style:string;look:string;
-  shots:Shot[];captions:Cue[];captions_enabled:boolean;
-  beat_analysis:{bpm:number|null;confidence:number;reliable:boolean;rms:number[];energy:number[]}
+  shots:Shot[];captions:Cue[];captions_enabled:boolean;titles?:TitleOverlay[];sequence_mode?:'ordered'|'montage';
+  beat_analysis:{bpm:number|null;confidence:number;reliable:boolean;rms:number[];energy:number[];beat_times?:number[]}
 }
 type Quote={
   available:boolean;total:number;render:number;shot_grading:number;lyric_captions:number;
@@ -30,8 +35,11 @@ type Profile={id:string;name:string;active:boolean}
 type QueuedVideo={id:string;file:File;clip:number;origin:string}
 const VIDEO_FORMAT=/\.(mp4|mov|m4v|mkv|webm)$/i
 function inferClip(name:string,fallback:number){
-  const m=name.match(/(?:^|[\\/ _-])(?:clip|shot|scene)[ _-]*(\d+)(?=$|[\\/ _.-])/i)
-  return m?Math.max(1,Math.min(12,Number(m[1]))):fallback
+  for(const part of name.split(/[\\/]/)){
+    const m=part.match(/^(?:(?:clip|shot|scene)[ _-]*)?(\d+)(?=$|[ _.-])/i)
+    if(m&&Number(m[1])>=1&&Number(m[1])<=12)return Number(m[1])
+  }
+  return fallback
 }
 
 
@@ -75,6 +83,7 @@ function contiguous(shots:Shot[]):Shot[]{
   return shots.map((s,index)=>{
     const span=Math.max(.1,s.end-s.start)
     const shot={...s,start:+offset.toFixed(3),end:+(offset+span).toFixed(3),
+      sync:s.sync==='matched'&&Math.abs(offset-s.start)>.001?'manual':s.sync,
       transition:index===0?'cut':s.transition,
       transition_seconds:index===0?0:s.transition_seconds}
     offset+=span
@@ -104,11 +113,18 @@ export function CloudMusicVideoStudio({editorOnly=false}:{editorOnly?:boolean}){
   const [songId,setSongId]=useState('')
   const [roles,setRoles]=useState<Record<string,'performance'|'broll'>>({})
   const [style,setStyle]=useState('cinematic')
+  const [sequenceMode,setSequenceMode]=useState<'ordered'|'montage'>('ordered')
+  const [guide,setGuide]=useState(false)
   const [look,setLook]=useState('natural')
   const [density,setDensity]=useState(1)
   const [captionsOn,setCaptionsOn]=useState(false)
   const [lyrics,setLyrics]=useState('')
   const [doc,setDoc]=useState<Doc|null>(null)
+  const [past,setPast]=useState<Doc[]>([]),[future,setFuture]=useState<Doc[]>([])
+  const [titleId,setTitleId]=useState('')
+  const [snap,setSnap]=useState(true)
+  const trimRef=useRef<{index:number;x:number;end:number}|null>(null)
+  useEffect(()=>{setPast([]);setFuture([]);setTitleId('')},[draft])
   const [revision,setRevision]=useState(0)
   const [dirty,setDirty]=useState(false)
   const [selected,setSelected]=useState('')
@@ -139,6 +155,10 @@ export function CloudMusicVideoStudio({editorOnly=false}:{editorOnly?:boolean}){
   const activeShot=doc?.shots.find(s=>s.start<=time&&time<s.end)||
     (doc?.shots.length&&time>=doc.duration?doc.shots[doc.shots.length-1]:undefined)
   const selectedShot=doc?.shots.find(s=>s.id===selected)||doc?.shots[0]
+  const activeTitle=doc?.titles?.find(t=>t.id===titleId)
+  const pixelsPerSecond=doc?Math.max(timelineZoom,760/doc.duration):timelineZoom
+  const timelineWidth=doc?pixelsPerSecond*doc.duration:760
+  const unsynced=doc?.shots.filter(s=>s.sync==='manual').length||0
   const audio=sources.filter(s=>s.media_type==='audio')
   const footage=sources.filter(s=>s.media_type==='video')
   const canPlan=Boolean(projectId&&songId&&footage.length&&configured&&!busy)
@@ -200,6 +220,7 @@ export function CloudMusicVideoStudio({editorOnly=false}:{editorOnly?:boolean}){
         setRevision(Number(t.data?.revision)||1)
         setSongId(document.song_id)
         setStyle(document.style)
+        setSequenceMode(document.sequence_mode||'montage')
         setLook(document.look)
         setSelected(document.shots[0]?.id||'')
         setCaptionsOn(!!document.captions_enabled)
@@ -327,9 +348,9 @@ export function CloudMusicVideoStudio({editorOnly=false}:{editorOnly?:boolean}){
       const result=await call<{document:Doc;revision:number;captions_status:string;sync_review_count:number}>(
         session,'/v1/studio/projects/'+projectId+'/music/plan','POST',
         {song_id:songId,style,look,density,captions:captionsOn,lyrics_lrc:lyrics,
-          roles,overwrite:!!doc})
+          roles,sequence_mode:sequenceMode,overwrite:!!doc})
       setAnalysisProgress(100);setAnalysisPhase('Timeline assembled, color grading calculated, and edit saved')
-      setDoc(result.document)
+      setDoc(result.document);setPast([]);setFuture([])
       setRevision(result.revision);setDirty(false)
       setSelected(result.document.shots[0]?.id||'')
       setTime(0)
@@ -341,12 +362,41 @@ export function CloudMusicVideoStudio({editorOnly=false}:{editorOnly?:boolean}){
     finally{setBusy('')}
   }
   function updateDoc(change:(document:Doc)=>Doc){
-    setDoc(current=>current?change(current):current)
+    if(!doc)return
+    const next=change(doc)
+    if(next===doc)return
+    setPast(history=>[...history.slice(-49),doc]);setFuture([])
+    setDoc(next);setDirty(true);setQuote(null)
+  }
+  function undo(){
+    if(!doc||!past.length)return
+    setFuture([doc,...future]);setDoc(past[past.length-1]);setPast(past.slice(0,-1))
     setDirty(true);setQuote(null)
   }
+  function redo(){
+    if(!doc||!future.length)return
+    setPast([...past,doc]);setDoc(future[0]);setFuture(future.slice(1))
+    setDirty(true);setQuote(null)
+  }
+  function seek(value:number){
+    const target=Math.max(0,Math.min(doc?.duration||0,value))
+    setTime(target)
+    if(song.current)song.current.currentTime=target
+  }
   function patchShot(id:string,patch:Partial<Shot>){
-    updateDoc(current=>({...current,
-      shots:current.shots.map(s=>s.id===id?{...s,...patch}:s)}))
+    updateDoc(current=>{
+      const original=current.shots.find(s=>s.id===id)
+      if(!original)return current
+      const result={...original,...patch}
+      const source=sources.find(s=>s.id===result.source_id)
+      if(!source||result.source_start<0||result.source_start+result.end-result.start>source.duration_seconds+.001){
+        setError('This shot would exceed the available source footage. Trim the cut or choose a longer take.')
+        return current
+      }
+      if((patch.source_id&&patch.source_id!==original.source_id)||patch.source_start!==undefined)
+        result.sync=original.sync==='broll'&&patch.source_id===undefined?'broll':'manual'
+      return {...current,shots:current.shots.map(s=>s.id===id?result:s)}
+    })
   }
   function patchGrade(key:keyof Grade,value:number){
     if(!selectedShot)return
@@ -379,8 +429,26 @@ export function CloudMusicVideoStudio({editorOnly=false}:{editorOnly?:boolean}){
       if(index>=current.shots.length-1)return current
       const shots=current.shots.map(s=>({...s}))
       const first=shots[index],next=shots[index+1]
-      if(value<first.start+.4||value>next.end-.4)return current
-      first.end=value;next.start=value
+      let cut=frame(value)
+      if(snap){
+        const beats=current.beat_analysis.beat_times||[]
+        const close=beats.filter(b=>Math.abs(b-cut)<=.12).sort((a,b)=>Math.abs(a-cut)-Math.abs(b-cut))[0]
+        if(close!==undefined)cut=frame(close)
+      }
+      cut=ms(cut)
+      const delta=cut-next.start
+      const a=sources.find(v=>v.id===first.source_id),b=sources.find(v=>v.id===next.source_id)
+      if(!a||!b||cut<first.start+.4||cut>next.end-.4||
+          first.source_start+cut-first.start>a.duration_seconds+.001||
+          next.source_start+delta<-.001||next.source_start+next.end-next.start>b.duration_seconds+.001)return current
+      first.end=cut;next.start=cut;next.source_start=ms(Math.max(0,next.source_start+delta))
+      for(const k of [index,index+1]){
+        const shot=shots[k]
+        if(k&&shot.transition!=='cut'){
+          shot.transition_seconds=Math.min(shot.transition_seconds,Math.max(0,Math.min(shot.end-shot.start,shots[k-1].end-shots[k-1].start)-.10))
+          if(shot.transition_seconds<.08){shot.transition='cut';shot.transition_seconds=0}
+        }
+      }
       return {...current,shots}
     })
   }
@@ -390,7 +458,7 @@ export function CloudMusicVideoStudio({editorOnly=false}:{editorOnly?:boolean}){
       if(shots.length>=160)return current
       const shot=shots[index]
       if(shot.end-shot.start<1.2)return current
-      const midpoint=+(time>shot.start+.6&&time<shot.end-.6?time:shot.start+(shot.end-shot.start)/2).toFixed(3)
+      const midpoint=ms(frame(time>shot.start+.6&&time<shot.end-.6?time:shot.start+(shot.end-shot.start)/2))
       const second:{[key:string]:unknown}={...shot,id:crypto.randomUUID(),
         start:midpoint,source_start:+(shot.source_start+midpoint-shot.start).toFixed(3),
         transition:'cut',transition_seconds:0}
@@ -398,6 +466,18 @@ export function CloudMusicVideoStudio({editorOnly=false}:{editorOnly?:boolean}){
       shots.splice(index+1,0,second as Shot)
       return {...current,shots}
     })
+  }
+  function addTitle(){
+    if(!doc||(doc.titles?.length||0)>=50)return
+    const start=ms(Math.min(time,Math.max(0,doc.duration-.5)))
+    const item:TitleOverlay={id:crypto.randomUUID(),start,end:ms(Math.min(doc.duration,start+4)),
+      text:'Directed by',font:'Arial',size:64,color:'#ffffff',opacity:1,
+      background:'#000000',background_opacity:0,x:50,y:30,effect:'fade'}
+    updateDoc(current=>({...current,titles:[...(current.titles||[]),item]}));setTitleId(item.id)
+  }
+  function patchTitle(patch:Partial<TitleOverlay>){
+    if(!activeTitle)return
+    updateDoc(current=>({...current,titles:(current.titles||[]).map(t=>t.id===activeTitle.id?{...t,...patch}:t)}))
   }
   function updateCaption(id:string,key:keyof Cue,value:string|number){
     updateDoc(current=>({...current,captions:current.captions.map(c=>c.id===id?{...c,[key]:value}:c)}))
@@ -457,10 +537,10 @@ export function CloudMusicVideoStudio({editorOnly=false}:{editorOnly?:boolean}){
     const v=video.current
     if(!v||!activeShot)return
     const target=Math.max(0,activeShot.source_start+time-activeShot.start)
-    if(Math.abs((v.currentTime||0)-target)>.32){
+    if(Math.abs((v.currentTime||0)-target)>(playing?.075:.025)){
       try{v.currentTime=target}catch{/* browser hasn't loaded source yet */}
     }
-  },[time,activeShot?.id,activeShot?.source_start,activeShot?.start])
+  },[time,playing,activeShot?.id,activeShot?.source_start,activeShot?.start])
   useEffect(()=>{
     const v=video.current
     if(!v||!song.current)return
@@ -469,6 +549,30 @@ export function CloudMusicVideoStudio({editorOnly=false}:{editorOnly?:boolean}){
   useEffect(()=>{
     if(!codecOptions.includes(codec))setCodec(codecOptions[0])
   },[resolution,codec,codecOptions.join(',')])
+
+  useEffect(()=>{
+    if(!playing||!song.current)return
+    let id=0
+    const tick=()=>{if(song.current){setTime(song.current.currentTime);id=requestAnimationFrame(tick)}}
+    id=requestAnimationFrame(tick)
+    return()=>cancelAnimationFrame(id)
+  },[playing])
+  useEffect(()=>{
+    if(!editorOnly||!doc)return
+    const listener=(e:KeyboardEvent)=>{
+      if(e.target instanceof HTMLElement&&(e.target.isContentEditable||['INPUT','TEXTAREA','SELECT','BUTTON'].includes(e.target.tagName)))return
+      if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();e.shiftKey?redo():undo()}
+      else if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();seek(frame(time+(e.key==='ArrowLeft'?-1:1)/30))}
+      else if(e.code==='Space'){e.preventDefault();if(song.current){song.current.paused?void song.current.play():song.current.pause()}}
+      else if(e.key.toLowerCase()==='b'&&!e.ctrlKey&&!e.metaKey&&activeShot){e.preventDefault();split(doc.shots.indexOf(activeShot))}
+    }
+    window.addEventListener('keydown',listener);return()=>window.removeEventListener('keydown',listener)
+  },[doc,past,future,time,activeShot?.id,editorOnly])
+  useEffect(()=>{
+    if(!guide)return
+    const esc=(e:KeyboardEvent)=>{if(e.key==='Escape')setGuide(false)}
+    window.addEventListener('keydown',esc);return()=>window.removeEventListener('keydown',esc)
+  },[guide])
 
   return <div className={"mv-studio studio-page ac-feature-page "+(editorOnly?"mv-edit-screen":"mv-setup-screen")}>
     <header className="mv-top">
@@ -528,10 +632,12 @@ export function CloudMusicVideoStudio({editorOnly=false}:{editorOnly?:boolean}){
         </div>
         <div className="mv-media-group">
           <div className="mv-source-title"><strong>Footage library</strong>
-            <small>Performance + B-roll · up to 12 videos</small></div>
+            <small>Performance + B-roll · up to 12 videos</small>
+            <button type="button" className="mv-info" aria-label="How to organize and upload footage" onClick={()=>setGuide(true)}>i</button></div>
           <button type="button" className="btn btn-ghost mv-file-select"
             disabled={!!busy||footage.length>=12} onClick={()=>setUploadOpen(true)}>
             + Add videos / mass upload</button>
+          <p className="mv-muted">For ordered editing, name your footage 1.mp4, 2.mp4, 3.mp4, 3-1.mp4, 3-2.mp4. <button className="mv-text-link" type="button" onClick={()=>setGuide(true)}>View naming guide</button></p>
           <div className="mv-source-list">{footage.map((f,i)=>
             <div className="mv-source" key={f.id}>
               <div className="mv-source-icon">{String(i+1).padStart(2,'0')}</div>
@@ -553,6 +659,11 @@ export function CloudMusicVideoStudio({editorOnly=false}:{editorOnly?:boolean}){
         <section className="mv-panel mv-director">
           <div className="mv-section-head"><h2>Editing direction</h2>
             <span>Beat + scene analysis</span></div>
+          <label className="mv-field">Footage arrangement
+            <select value={sequenceMode} onChange={e=>setSequenceMode(e.target.value as 'ordered'|'montage')}>
+              <option value="ordered">Follow numbered clip groups</option>
+              <option value="montage">Free montage (automatic selection)</option>
+            </select><small>{sequenceMode==='ordered'?'Keep groups in numeric order; alternate takes share their group.':'Allow the editor to choose any take at any position.'}</small></label>
           <div className="mv-director-grid">
             <label className="mv-field">Color direction
               <select value={look} onChange={e=>setLook(e.target.value)}>
@@ -623,9 +734,14 @@ export function CloudMusicVideoStudio({editorOnly=false}:{editorOnly?:boolean}){
               <video ref={video} key={activeShot.source_id}
                 className="mv-video" src={signed[activeShot.source_id]}
                 playsInline muted preload="auto" aria-label="Preview selected camera take"
+                onLoadedMetadata={e=>{if(activeShot)e.currentTarget.currentTime=Math.max(0,activeShot.source_start+time-activeShot.start)}}
                 style={{filter:filterCss(activeShot.grade)}}/>:
               <div className="mv-preview-empty"><strong>YOUR EDIT STARTS HERE</strong>
                 <p>Upload a finished song and camera footage, then arrange them into a complete cut.</p></div>}
+            {(doc?.titles||[]).filter(t=>t.start<=time&&time<t.end).map(t=><span key={t.id} className="mv-title-preview" style={{
+              left:t.x+'%',top:t.y+'%',fontFamily:t.font,fontSize:'clamp(12px,'+(t.size/11)+'cqh,120px)',
+              color:rgba(t.color,t.opacity),background:rgba(t.background,t.background_opacity),
+              opacity:t.effect==='fade'?Math.max(0,Math.min(1,(time-t.start)/.3,(t.end-time)/.3)):1}}>{t.text}</span>)}
             {doc?.captions_enabled&&doc.captions.find(c=>c.start<=time&&time<c.end)&&
               <div className="mv-preview-caption">
                 {doc.captions.find(c=>c.start<=time&&time<c.end)?.text}</div>}
@@ -677,12 +793,27 @@ export function CloudMusicVideoStudio({editorOnly=false}:{editorOnly?:boolean}){
               <button className="btn btn-ghost" disabled={!dirty||!!busy}
                 onClick={()=>{void save()}}>{busy==='save'?'Saving…':'Save edits'}</button></div></div>
           {editorOnly&&<p className="mv-muted">Magnetic primary storyline: drag shots to reorder.
-            Neighboring shots close gaps automatically. Select a shot to split or trim its cut point.</p>}
+            Neighboring shots close gaps automatically. The mastered audio stays locked. Drag a cut edge to roll the edit; B splits, arrows step one frame, Ctrl/Cmd+Z undoes.</p>}
+          {unsynced>0&&<p role="status" className="mv-sync-warning">{unsynced} shot(s) require manual sync review. Check lip movement against the master before exporting.</p>}
+          <div className="mv-edit-tools">
+            <button type="button" className="btn btn-ghost" disabled={!past.length||!!busy} onClick={undo}>Undo</button>
+            <button type="button" className="btn btn-ghost" disabled={!future.length||!!busy} onClick={redo}>Redo</button>
+            <button type="button" className="btn btn-ghost" disabled={!selectedShot||!!busy} onClick={()=>selectedShot&&split(doc.shots.indexOf(selectedShot))}>Blade / split</button>
+            <button type="button" className="btn btn-ghost" onClick={()=>seek(frame(time-1/30))}>−1 frame</button>
+            <button type="button" className="btn btn-ghost" onClick={()=>seek(frame(time+1/30))}>+1 frame</button>
+            <label className="mv-check"><input type="checkbox" checked={snap} onChange={e=>setSnap(e.target.checked)}/>Snap to beat</label>
+            <button type="button" className="btn btn-ghost" onClick={addTitle}>+ Title / overlay</button>
+          </div>
           <div className="mv-timeline-scroll"><div className="mv-time-ruler"
-              style={{width:Math.max(760,doc.duration*timelineZoom)}}>
+              style={{width:timelineWidth}} onClick={e=>seek((e.clientX-e.currentTarget.getBoundingClientRect().left)/pixelsPerSecond)}>
               {Array.from({length:Math.floor(doc.duration/10)+1},(_,i)=>
-                <span key={i} style={{left:i*10*timelineZoom}}>{fmt(i*10)}</span>)}
-            </div><div className="mv-time-grid" style={{width:Math.max(760,doc.duration*timelineZoom)}}>
+                <span key={i} style={{left:i*10*pixelsPerSecond}}>{fmt(i*10)}</span>)}
+            {(doc.beat_analysis.beat_times||[]).map((b,i)=><i className="mv-beat-mark" key={i} style={{left:b*pixelsPerSecond}}/>)}
+            </div>
+            <div className="mv-title-track" style={{width:timelineWidth}} role="group" aria-label="Title overlay track">
+              {(doc.titles||[]).map(t=><button type="button" key={t.id} className={'mv-title-item '+(titleId===t.id?'active':'')} style={{left:t.start*pixelsPerSecond,width:Math.max(1,(t.end-t.start)*pixelsPerSecond)}} onClick={()=>{setTitleId(t.id);seek(t.start)}}>{t.text}</button>)}
+            </div>
+            <div className="mv-time-grid" style={{width:timelineWidth,minWidth:0}}>
             {doc.shots.map((shot,i)=><button key={shot.id} draggable
               onDragStart={e=>{setDragged(shot.id);e.dataTransfer.effectAllowed='move';
                 e.dataTransfer.setData('text/plain',shot.id)}}
@@ -692,18 +823,24 @@ export function CloudMusicVideoStudio({editorOnly=false}:{editorOnly?:boolean}){
               onDragEnd={()=>setDragged('')}
               className={'mv-track-clip '+(dragged===shot.id?'is-dragged ':'')+
                 (selectedShot?.id===shot.id?'is-selected':'')}
-              style={{flexGrow:Math.max(.1,shot.end-shot.start),flexBasis:0,minWidth:32}}
+              style={{flex:'0 0 '+((shot.end-shot.start)*pixelsPerSecond)+'px',minWidth:0,boxSizing:'border-box'}}
               title={fmt(shot.start)+' to '+fmt(shot.end)}
               onClick={()=>{setSelected(shot.id);setTime(shot.start);
                 if(song.current)song.current.currentTime=shot.start}}>
               <span>{i+1} · {footage.find(f=>f.id===shot.source_id)?.name||'Shot'}</span>
               <strong>{shot.transition==='cut'?'CUT':shot.transition.toUpperCase()}</strong>
+              {i<doc.shots.length-1&&<span className="mv-trim-edge" title="Drag cut edge to roll edit"
+                onPointerDown={e=>{e.preventDefault();e.stopPropagation();trimRef.current={index:i,x:e.clientX,end:shot.end};e.currentTarget.setPointerCapture(e.pointerId)}}
+                onPointerUp={e=>{e.stopPropagation();const saved=trimRef.current;trimRef.current=null;if(saved)resize(saved.index,saved.end+(e.clientX-saved.x)/pixelsPerSecond)}}
+                onPointerCancel={()=>{trimRef.current=null}}/>}
             </button>)}
-          </div></div>
-          {editorOnly&&<div className="mv-audio-track"><span>♫ Master song</span>
-            <div className="mv-audio-track-wave">{Array.from({length:96},(_,i)=>
-              <i key={i} style={{height:(20+(doc.beat_analysis.rms[i%Math.max(1,doc.beat_analysis.rms.length)]||.2)*58)+'%'}}/>)}</div>
+            <i className="mv-playhead" aria-hidden="true" style={{left:Math.min(time,doc.duration)*pixelsPerSecond}}/>
+          </div>
+          {editorOnly&&<div className="mv-audio-track" style={{width:timelineWidth}}><span>Master song · locked</span>
+            <div className="mv-audio-track-wave">{doc.beat_analysis.rms.map((amp,i)=>
+              <i key={i} style={{height:Math.max(5,Math.min(95,amp*400))+'%'}}/>)}</div>
           </div>}
+          </div>
           <div className="mv-shot-table">
             {doc.shots.map((s,i)=><div key={s.id} className={'mv-shot-row '+(selectedShot?.id===s.id?'active':'')}>
               <button className="mv-shot-index" onClick={()=>setSelected(s.id)}
@@ -768,6 +905,22 @@ export function CloudMusicVideoStudio({editorOnly=false}:{editorOnly?:boolean}){
             actual color corrections, not a static grade stamped on every source.</p>
         </div>:<p className="mv-muted">Select a shot to adjust its cut, source
           in-point and individual color grade.</p>}
+        {doc&&<div className="mv-titles">
+          <div className="mv-section-head"><h3>Titles & credits</h3><button type="button" className="btn btn-ghost" onClick={addTitle}>+ Title</button></div>
+          {(doc.titles||[]).map(t=><button type="button" key={t.id} className={'btn btn-ghost mv-title-list '+(t.id===titleId?'active':'')} onClick={()=>{setTitleId(t.id);seek(t.start)}}>{t.text}</button>)}
+          {activeTitle&&<>
+            <label className="mv-field">Title text<textarea rows={2} maxLength={250} value={activeTitle.text} onChange={e=>patchTitle({text:e.target.value})}/></label>
+            <label className="mv-field">Font<select value={activeTitle.font} onChange={e=>patchTitle({font:e.target.value})}>{titleFonts.map(f=><option key={f}>{f}</option>)}</select></label>
+            <div className="mv-director-grid"><label className="mv-field">Start seconds<input type="number" min={0} max={activeTitle.end-.01} step=".033" value={activeTitle.start} onChange={e=>patchTitle({start:Number(e.target.value)})}/></label>
+              <label className="mv-field">End seconds<input type="number" min={activeTitle.start+.01} max={doc.duration} step=".033" value={activeTitle.end} onChange={e=>patchTitle({end:Number(e.target.value)})}/></label></div>
+            <div className="mv-director-grid"><label className="mv-field">Text color<input type="color" value={activeTitle.color} onChange={e=>patchTitle({color:e.target.value})}/></label>
+              <label className="mv-field">Background<input type="color" value={activeTitle.background} onChange={e=>patchTitle({background:e.target.value})}/></label></div>
+            {([['size','Text size',18,180,1],['opacity','Text opacity',0,1,.05],['background_opacity','Background opacity',0,1,.05],['x','Horizontal position',5,95,1],['y','Vertical position',5,95,1]] as const).map(([key,label,min,max,step])=><label className="mv-slider" key={key}><span>{label}<output>{activeTitle[key]}</output></span><input type="range" min={min} max={max} step={step} value={activeTitle[key]} onChange={e=>patchTitle({[key]:Number(e.target.value)})}/></label>)}
+            <label className="mv-field">Animation<select value={activeTitle.effect} onChange={e=>patchTitle({effect:e.target.value as 'none'|'fade'})}><option value="none">None</option><option value="fade">Fade in/out</option></select></label>
+            <button type="button" className="btn btn-ghost" onClick={()=>{updateDoc(d=>({...d,titles:(d.titles||[]).filter(t=>t.id!==titleId)}));setTitleId('')}}>Remove title</button>
+          </>}
+          <p className="mv-muted">Titles are picture overlays, not changes to the mastered song.</p>
+        </div>}
         {doc&&<div className="mv-lyrics"><div className="mv-section-head">
           <h3>Timed lyrics</h3><button className="btn btn-ghost"
             onClick={addCaption} disabled={doc.captions.length>=160}>+ Cue</button></div>
@@ -801,9 +954,10 @@ export function CloudMusicVideoStudio({editorOnly=false}:{editorOnly?:boolean}){
             </select></label>
           <label className="mv-field">Format / codec
             <select value={codec} onChange={e=>{setCodec(e.target.value);setQuote(null)}}>
-              {codecOptions.map(c=><option key={c} value={c}>{c==='vp9'?'WebM · VP9':
+              {codecOptions.map(c=><option key={c} value={c}>{c==='vp9'?'WebM · VP9 (lossy delivery audio)':
                 c==='hevc'?'MP4 · HEVC / H.265':'MP4 · H.264'}</option>)}
             </select></label>
+          <p className="mv-muted">{codec==='vp9'?'WebM requires a lossy audio encode. Choose MP4 to preserve the master.':'MP4 preserves compatible audio packets, or uses lossless ALAC for 16/24-bit PCM and FLAC. No normalization or volume changes.'}</p>
           <button className="btn btn-ghost mv-wide" disabled={!doc||dirty||!!busy||!compute.ready}
             onClick={()=>{void getQuote()}}>
             {busy==='quote'?'Calculating…':'Calculate exact render quote'}</button>
@@ -829,10 +983,7 @@ export function CloudMusicVideoStudio({editorOnly=false}:{editorOnly?:boolean}){
         <div className="mv-section-head"><h2 id="mv-upload-title">Add video footage</h2>
           <button type="button" className="mv-modal-close" aria-label="Close upload window"
             disabled={!!busy||extracting} onClick={()=>setUploadOpen(false)}>×</button></div>
-        <p className="mv-muted">Label shots Clip 1, Clip 2, Clip 3, etc. For multiple recordings
-          of the same shot, assign the same clip number to each take. The automatic edit can select
-          a version or use sections from different takes in the final edit. You can adjust
-          shot selections on the timeline afterwards.</p>
+        <p className="mv-muted">Recommended: upload one ZIP archive with numbered footage and alternate takes. <button type="button" className="mv-info" aria-label="Open numbered footage instructions" onClick={()=>setGuide(true)}>i</button> <button type="button" className="mv-text-link" onClick={()=>setGuide(true)}>Naming instructions</button></p>
         <div className="mv-modal-options">
           <button type="button" className="btn btn-ghost" disabled={!!busy||extracting}
             onClick={()=>media.current?.click()}>+ Mass upload videos</button>
@@ -870,7 +1021,7 @@ export function CloudMusicVideoStudio({editorOnly=false}:{editorOnly?:boolean}){
         </span><button type="button" className="btn btn-primary"
           disabled={!queued.length||!!busy||extracting} onClick={()=>{
             const counts:Record<number,number>={}
-            const files=queued.map(item=>{
+            const files=[...queued].sort((a,b)=>a.clip-b.clip||a.origin.localeCompare(b.origin,undefined,{numeric:true})).map(item=>{
               counts[item.clip]=(counts[item.clip]||0)+1
               return new File([item.file],
                 'Clip '+item.clip+' - Take '+counts[item.clip]+' - '+item.file.name,
@@ -880,6 +1031,17 @@ export function CloudMusicVideoStudio({editorOnly=false}:{editorOnly?:boolean}){
           }}>{busy==='upload'?'Uploading…':'Upload '+queued.length+' video(s)'}</button></div>
       </section>
     </div>}
+    {guide&&<div className="mv-modal-backdrop mv-guide-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setGuide(false)}}>
+      <section className="mv-modal" role="dialog" aria-modal="true" aria-labelledby="mv-guide-title">
+        <div className="mv-section-head"><h2 id="mv-guide-title">Organize your footage</h2><button type="button" autoFocus className="mv-modal-close" aria-label="Close footage guide" onClick={()=>setGuide(false)}>×</button></div>
+        <p>Put your videos in one ZIP folder. Number the shot groups in the order you want them to appear. The number before the dash is the placement; the suffix is another take of the same shot.</p>
+        <pre className="mv-guide-files">{'Music video.zip\n  1.mp4          Opening shot\n  2.mp4          Next scene\n  3.mp4\n  4.mp4\n  5.mp4          Shot five\n  5-1.mp4        Alternate take\n  5-2.mp4        Alternate take\n  5-3.mp4        Alternate take'}</pre>
+        <p><strong>Follow numbered clip groups:</strong> clips 1, 2, 3, 4 and 5 occupy consecutive song sections. Takes 5, 5-1, 5-2 and 5-3 are alternatives within section 5. The arranger chooses usable take segments and nearby music accents. You can change the labels before upload.</p>
+        <p><strong>Performance takes:</strong> retain camera scratch audio of the same song playing on set. The system compares it to the finished master. Silent or ambiguous takes must be checked manually. Mark scenery as B-roll. Upload enough footage to cover the song; the master stays unchanged.</p>
+        <p><strong>Free montage:</strong> choose this when placement does not matter or when you have several full-song camera angles. The automatic editor may use those throughout the song.</p>
+        <p className="mv-muted">Current upload limits: 12 videos, 1 GiB per video, ZIP up to 250 MB. Large footage can be uploaded in separate batches.</p>
+        <button type="button" className="btn btn-primary" onClick={()=>setGuide(false)}>Got it</button>
+      </section></div>}
     {projectId&&<section className="mv-cover-section">
       <ProjectThumbnailPicker projectId={projectId} compact hasVideo={!!doc}/>
     </section>}

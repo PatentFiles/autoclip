@@ -66,7 +66,7 @@ class WhisperSettings(BaseModel):
 
 
 class ClipSettings(BaseModel):
-    highlight_mode: Literal["speech", "transcript", "visual"] = "speech"
+    highlight_mode: Literal["speech", "transcript", "visual", "music"] = "speech"
     min_duration_s: float = 20.0
     max_duration_s: float = 90.0
     max_clips: int = 10

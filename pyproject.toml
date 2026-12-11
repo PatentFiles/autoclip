@@ -40,6 +40,7 @@ dependencies = [
   "yt-dlp[default]>=2026.1.1",
   # Transcription
   "faster-whisper>=1.1",
+  "scipy>=1.12,<2",
   # Reframe
   "mediapipe>=0.10.14",
   # No [opencv] extra: scenedetect 0.7 dropped it and now depends on

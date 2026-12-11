@@ -39,6 +39,7 @@ def payload_files():
         "cloud/__init__.py",
         "cloud/music.py",
         "cloud/music_video.py",
+        "cloud/rhythm.py",
         "cloud/worker/__init__.py",
         "cloud/worker/handler.py",
         "cloud/worker/production.py",
