@@ -9,7 +9,7 @@ import {auth,call,configured} from './client'
 type Mode='clips'|'podcast'|'video'|'music'
 type Profile={id:string;name:string;active:boolean}
 const descriptions:Record<Mode,string>={
-  clips:'Turn a long recording or finished podcast into short highlights for Reels, Shorts and TikTok.',
+  clips:'Turn a long recording, finished podcast or music video into short vertical highlights for Reels, Shorts and TikTok.',
   podcast:'Build a complete episode with any combination of cameras and microphones.',
   video:'Animate scenes from your source footage and edit the finished video.',
   music:'Arrange existing footage around your music, then refine the cut timing and color.',
@@ -40,6 +40,7 @@ function CloudDraftMode({mode}:{mode:Exclude<Mode,'podcast'>}){
   const [mix,setMix]=useState<MediaMix>(emptyMix)
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[progress,setProgress]=useState('')
   const sourceProject=params.get('source_project')
+  const sourceExport=params.get('source_export')
   useEffect(()=>{
     let active=true
     void db.from('autoclip_profiles').select('id,name,active').eq('user_id',session.user.id)
@@ -79,7 +80,7 @@ function CloudDraftMode({mode}:{mode:Exclude<Mode,'podcast'>}){
       }
       const settings={
         production:Object.fromEntries(Object.entries(mix).filter(([key,value])=>key==='gain_db'||!!value)),
-        ...(sourceProject?{source_project:sourceProject}:{}),
+        ...(sourceProject?{source_project:sourceProject,...(sourceExport?{source_export:sourceExport}:{})}:{}),
         ...(sourceUrl.trim()?{source_url:sourceUrl.trim(),source_minutes:Number(sourceMinutes)}:{}),
         ...(mode==='clips'?{max_clips:maxClips}:{}),
         ...(mode==='video'?{scene_prompt:scenePrompt.trim(),scene_seconds:sceneSeconds,
@@ -126,7 +127,7 @@ function CloudDraftMode({mode}:{mode:Exclude<Mode,'podcast'>}){
           {profiles.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
         </select></label>
         {mode==='clips'&&<>{sourceProject?
-          <p className="ac-muted">A finished podcast is linked as the source. No second upload is necessary.</p>:
+          <p className="ac-muted">The finished video export is linked as the source. No second upload is necessary. Clips use the 9:16 vertical format.</p>:
           <label>YouTube source URL (optional)<input type="url" value={sourceUrl}
             onChange={e=>setSourceUrl(e.target.value)} placeholder="https://www.youtube.com/watch?v=…"/></label>}
           {!sourceProject&&sourceUrl.trim()&&<label>YouTube source length (minutes)
@@ -162,11 +163,11 @@ function CloudDraftMode({mode}:{mode:Exclude<Mode,'podcast'>}){
               </select></label>
           </div>
         </div>}
-        <label>{mode==='music'?'Performance audio or source video':
+        {!sourceProject&&<label>{mode==='music'?'Performance audio or source video':
           mode==='video'?'Original scene video (required)':'Source footage (optional)'}
           <input type="file" required={mode==='video'}
             accept={mode==='video'?'video/*,.mkv,.mov,.mp4,.webm':'video/*,audio/*,.mkv,.m4a,.wav'}
-            onChange={e=>setFile(e.target.files?.[0]||null)}/></label>
+            onChange={e=>setFile(e.target.files?.[0]||null)}/></label>}
       </form>
     </section>
     <MediaPicker profileId={profileId||undefined} mix={mix} onChange={setMix}/>

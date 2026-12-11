@@ -18,7 +18,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from scenedetect import ContentDetector, FrameTimecode
+from scenedetect import AdaptiveDetector, FrameTimecode
 
 from ..config import ClipSettings
 from ..db.models import Clip, Source, new_id
@@ -34,7 +34,9 @@ def _measure(
     progress: Callable[[float], None],
     check_cancelled: Callable[[], None],
 ) -> tuple[np.ndarray, list[float]]:
-    detector = ContentDetector(threshold=27.0, min_scene_len=2)
+    detector = AdaptiveDetector(
+        adaptive_threshold=3.0, min_scene_len=2, window_width=2, min_content_val=15.0
+    )
     # PySceneDetect 0.6 accepts an integer frame index; 0.7 uses FrameTimecode.
     uses_timecodes = "timecode" in inspect.signature(detector.process_frame).parameters
     args = [
@@ -161,8 +163,30 @@ def detect(
     energy = usable * (
         0.55 * scaled(motion, 12) + 0.30 * scaled(contrast, 40) + 0.15 * scaled(sound, 0.06)
     )
-    prefix = np.concatenate(([0.0], np.cumsum(energy)))
+    accents: list[float] = []
+    music = settings.highlight_mode == "music"
     duration = source.duration_s
+    if music and wav and duration <= 360.1:
+        # The song clipper is not a dialogue transcription task. Rank
+        # movement and sound together; move boundaries onto measured musical
+        # accents when a reliable pulse exists. Never invent lyric timing.
+        from scipy.signal import resample_poly
+
+        from cloud.rhythm import analyze_beat
+
+        with wave.open(str(wav), "rb") as track:
+            rate = track.getframerate()
+            raw = np.frombuffer(track.readframes(min(track.getnframes(), rate * 361)), dtype="<i2")
+        if raw.size >= rate:
+            pcm = raw.astype(np.float32) / 32768
+            divisor = math.gcd(rate, 8000)
+            timing = analyze_beat(resample_poly(pcm, 8000 // divisor, rate // divisor))
+            if timing["reliable"]:
+                accents = timing["beat_times"]
+        energy = usable * (
+            0.35 * scaled(motion, 12) + 0.20 * scaled(contrast, 40) + 0.45 * scaled(sound, 0.06)
+        )
+    prefix = np.concatenate(([0.0], np.cumsum(energy)))
     lower = min(duration, settings.min_duration_s)
     upper = min(duration, settings.max_duration_s)
     target = min(upper, max(lower, lower * 1.5))
@@ -170,9 +194,18 @@ def detect(
     step = max(0.5, lower / 2)
     starts = {round(i * step, 4) for i in range(math.ceil(duration / step))}
     starts.update(cuts)
+    # Avoid an unbounded candidate search over every sample. Snap the existing
+    # candidates to nearby musical transients, and include sparse accents.
+    if accents:
+        starts.update(accents[::8])
     starts.add(max(0.0, duration - target))
     candidates = []
     for start in sorted(starts):
+        if accents:
+            i = bisect_left(accents, start)
+            close = [a for a in accents[max(0, i - 1) : i + 1] if abs(a - start) <= 0.25]
+            if close:
+                start = min(close, key=lambda a: abs(a - start))
         if start > duration - lower + 1e-5:
             continue
         end = min(duration, start + target)
@@ -184,6 +217,15 @@ def detect(
         ]
         if choices:
             end = min(choices, key=lambda c: abs(c - end))
+        if accents:
+            i = bisect_left(accents, end)
+            close = [
+                a
+                for a in accents[max(0, i - 1) : i + 1]
+                if lower <= a - start <= upper and abs(a - end) <= 0.3
+            ]
+            if close:
+                end = min(close, key=lambda a: abs(a - end))
         left = min(len(energy) - 1, int(start * RATE))
         right = min(len(energy), max(left + 1, math.ceil(end * RATE)))
         edit_count = bisect_left(cuts, end) - bisect_left(cuts, start + 0.001)
@@ -206,8 +248,13 @@ def detect(
                 end_word=last - 1,
                 title=f"{source.title or 'Visual highlight'} · {seconds // 60}:{seconds % 60:02d}",
                 score=min(100, round(score * 100)),
-                reason=f"Visual selection using motion, contrast and {count} scene changes"
-                + (", with audio energy." if wav else "."),
+                reason=(
+                    "Music promo selected using visual quality, audio energy "
+                    "and nearby measured accents."
+                    if music
+                    else f"Visual selection using motion, contrast and {count} scene changes"
+                    + (", with audio energy." if wav else ".")
+                ),
             )
         )
         if len(selected) >= settings.max_clips:

@@ -10,6 +10,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+from contextlib import suppress
 from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -400,7 +401,14 @@ def render_clip(source, destination, job, ranges):
     cfg = config.Settings()
     # An operator can select a configured speech model. The baseline visual job is self-contained.
     provider = os.environ.get("AUTOCLIP_WORKER_SPEECH_PROVIDER", "")
-    if provider:
+    if job.get("clip_mode") == "music":
+        # Song vocals are not spoken-dialogue highlights. Use visual ranking
+        # rather than hallucinating speech captions over a mastered track.
+        cfg.clips.highlight_mode = "music"
+        cfg.clips.min_duration_s = 15
+        cfg.clips.max_duration_s = 35
+        cfg.export.caption_style = "none"
+    elif provider:
         if provider not in cfg.providers:
             raise ValueError("Unknown worker speech model provider.")
         cfg.active_provider = provider
@@ -411,6 +419,18 @@ def render_clip(source, destination, job, ranges):
     else:
         cfg.clips.highlight_mode = "visual"
         cfg.export.caption_style = "none"
+    if (
+        os.getenv("AUTOCLIP_ENV") == "production"
+        and os.getenv("AUTOCLIP_COMPUTE_HARDWARE") == "cpu"
+        and job["aspect"] == "9:16"
+    ):
+        from autoclip import models
+
+        # For talking-head framing, provision the same model already used
+        # by the desktop tracker. A model failure falls back to centre crop.
+        if not models.is_available("face_landmarker"):
+            with suppress(models.ModelDownloadError):
+                models.ensure("face_landmarker", timeout=30)
     cfg.export.ratio = job["aspect"]
     cfg.clips.max_clips = int(job.get("max_clips", 1))
     cfg.export.prefer_hardware_encoder = os.getenv("AUTOCLIP_COMPUTE_HARDWARE", "cpu") != "cpu"

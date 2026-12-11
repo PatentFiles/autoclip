@@ -104,9 +104,11 @@ def align(reference: np.ndarray, other: np.ndarray) -> tuple[float, float]:
     a, b = _feature(reference), _feature(other)
     lag = _lag(a, b)
     overlap_start, overlap_end = max(0, lag), min(len(a), lag + len(b))
-    if overlap_end - overlap_start < HZ * 600:
+    if overlap_end - overlap_start < HZ * 120:
         return lag / HZ, 1.0
-    window = HZ * 120
+    # Check camera/microphone clock differences from two minutes onward,
+    # not only episodes exceeding ten minutes.
+    window = min(HZ * 120, (overlap_end - overlap_start) // 3)
     points = [overlap_start, overlap_end - window]
     try:
         shifts = [

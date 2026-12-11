@@ -715,19 +715,33 @@ def highlight_order(db, uid, project_id):
         try:
             source_project = UUID(str(source_project))
         except ValueError as exc:
-            raise HTTPException(422, "Choose a completed podcast as the source.") from exc
+            raise HTTPException(
+                422, "Choose a completed podcast or music video as the source."
+            ) from exc
+        original = authorized_project(db, uid, source_project)
+        if original["kind"] not in ("podcast", "music"):
+            raise HTTPException(422, "Choose a completed podcast or music video.")
+        export_id = settings.get("source_export")
+        if export_id:
+            try:
+                export_id = UUID(str(export_id))
+            except ValueError as exc:
+                raise HTTPException(422, "Invalid original export.") from exc
         candidate = db.execute(
             "select project_id,storage_path,metadata from public.autoclip_exports "
             "where project_id=%s and user_id=%s and storage_path is not null "
+            "and (%s::uuid is null or id=%s::uuid) "
             "order by created_at desc limit 1",
-            (source_project, uid),
+            (source_project, uid, export_id, export_id),
         ).fetchone()
         if not candidate:
-            raise HTTPException(404, "The original episode export is unavailable.")
+            raise HTTPException(404, "The original finished export is unavailable.")
+        if (candidate["metadata"] or {}).get("kind") == "audio":
+            raise HTTPException(422, "Choose a finished video export to make vertical video clips.")
         origin_project = candidate["project_id"]
         raw = float((candidate["metadata"] or {}).get("duration") or 0)
         if not math.isfinite(raw) or not 0 < raw <= MAX_DURATION:
-            raise HTTPException(422, "The podcast duration could not be verified.")
+            raise HTTPException(422, "The original export duration could not be verified.")
         path = candidate["storage_path"]
         if not str(path).startswith(str(uid) + "/outputs/"):
             raise HTTPException(403, "The source does not belong to this account.")
@@ -790,6 +804,8 @@ def highlight_order(db, uid, project_id):
         youtube_video_id=youtube_id,
         seconds=seconds,
         max_clips=quantity,
+        aspect="9:16",
+        clip_mode="music" if source_project and original["kind"] == "music" else "dialogue",
     )
     return {"project_id": origin_project}, task, production_mix
 
@@ -915,6 +931,8 @@ def finalize_project(db, jid, success, result=None):
                         "resolution": result.get("resolution"),
                         "codec": result.get("codec"),
                         "format": result.get("format"),
+                        "audio_fidelity": result.get("audio_fidelity"),
+                        "title_count": result.get("title_count"),
                     }
                 ),
             ),

@@ -79,6 +79,7 @@ export function CloudProjectDetails(){
   const [project,setProject]=useState<StudioProject|null>(null)
   const [recordings,setRecordings]=useState<TrackInfo[]>([])
   const [exports,setExports]=useState<Export[]>([])
+  const [promos,setPromos]=useState<StudioProject[]>([])
   const [jobs,setJobs]=useState<Job[]>([])
   const [preview,setPreview]=useState('')
   const [clipUrls,setClipUrls]=useState<Record<string,string>>({})
@@ -109,6 +110,12 @@ export function CloudProjectDetails(){
     setRecordings((recordData.data||[]) as TrackInfo[])
     const items=(exportData.data||[]) as Export[]
     setExports(items)
+    if(['music','podcast'].includes(projectData.data?.kind||'')){
+      const children=await db.from('autoclip_projects').select('id,title,kind,status,archived,created_at,updated_at,profile_id,settings')
+        .eq('user_id',session.user.id).eq('kind','clips').eq('settings->>source_project',projectId)
+        .order('created_at',{ascending:false})
+      if(!children.error)setPromos((children.data||[]) as StudioProject[])
+    }else setPromos([])
     const ids=(links.data||[]).map(item=>item.job_id)
     if(ids.length){
       const found=await db.from('autoclip_jobs').select('id,status,error,result,created_at')
@@ -219,13 +226,18 @@ export function CloudProjectDetails(){
       {lastJob&&<p>Latest processing job: {cap(lastJob.status)}
         {lastJob.error&&<span className="ac-error-text"> · {lastJob.error}</span>}</p>}
       <div className="ac-project-detail-actions">
-        {canEdit&&<Link to={'/projects/'+project.id+'/edit'} className="btn btn-primary">Open Multitrack Timeline Editor</Link>}
+        {project.kind==='music'?<Link to={'/new?mode=music&draft='+project.id} className="btn btn-primary">Open music project</Link>:canEdit&&<Link to={'/projects/'+project.id+'/edit'} className="btn btn-primary">Open Multitrack Timeline Editor</Link>}
         {!canEdit&&project.kind!=='thumbnail'&&<Link to="/billing" className="btn btn-ghost">{pro?'Timeline after export':'Pro: unlock Multitrack Timeline'}</Link>}
-        {done&&project.kind==='podcast'&&<Link to={'/new?mode=clips&source_project='+project.id}
-          className="btn btn-ghost">Start clips from this episode</Link>}
+        {exports[0]?.storage_path&&exports[0]?.metadata?.kind!=='audio'&&['podcast','music'].includes(project.kind)&&<Link to={'/new?mode=clips&source_project='+project.id+'&source_export='+exports[0].id}
+          className="btn btn-primary">Make social clips · 9:16</Link>}
+        {exports[0]?.storage_path&&['podcast','music'].includes(project.kind)&&<Link className="btn btn-ghost" to={'/upload?export_id='+exports[0].id}>Publish finished video</Link>}
         {done&&preview&&<a className="btn btn-ghost" href={preview} target="_blank" rel="noreferrer">Open long-form export</a>}
       </div>
     </section>
+    {['podcast','music'].includes(project.kind)&&promos.length>0&&<section className="ac-panel ac-form">
+      <h2>Social clips from this project</h2><p>Short clips remain linked to the original project and its specific exported version.</p>
+      {promos.map(p=><Link className="ac-project-row" key={p.id} to={'/projects/'+p.id}><strong>{p.title}</strong><small>{cap(p.status)} · View clips and publishing options</small></Link>)}
+    </section>}
     {project.kind==='clips'&&exports.length>0&&<section className="ac-panel ac-form">
       <h2>Rendered highlights ({exports.length})</h2>
       <p>These are separate, real video exports. Choose a clip to preview or download it, or
@@ -256,7 +268,7 @@ export function CloudProjectDetails(){
     {(project.kind==='podcast'||project.kind==='clips'||(project.kind==='video'&&generationEnabled))&&<section className="ac-panel ac-form">
       <h2>{project.kind==='podcast'?'Create the finished episode':
         project.kind==='video'?'Animate your source video with Wan':
-        project.settings.source_project?'Create clips from this podcast':'Create clips from source media'}</h2>
+        project.settings.source_project?'Create vertical clips from this finished video':'Create clips from source media'}</h2>
       <p>{project.kind==='podcast'?
         'Keep the full podcast for publishing. Automatically remove silence and switch between active speakers.':
         project.kind==='video'?

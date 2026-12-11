@@ -187,6 +187,8 @@ def worker_input(job):
     }
     if production:
         value["production"] = production
+    if kind == "runpod-clip":
+        value["clip_mode"] = order.get("clip_mode", "dialogue")
     if kind == "runpod-clip" and int(order.get("max_clips", 1)) > 1:
         count = int(order["max_clips"])
         if not 1 <= count <= 20:

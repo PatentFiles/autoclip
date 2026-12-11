@@ -7,6 +7,7 @@ runs without customer database credentials and reads only signed owner paths.
 
 from __future__ import annotations
 
+import json
 import math
 import os
 import re
@@ -17,6 +18,9 @@ from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 import numpy as np
+
+from cloud.rhythm import analyze_beat as analyze_beat
+from cloud.rhythm import waveform as waveform
 
 MAX_SONG_SECONDS = 360
 MAX_INPUTS = 12
@@ -161,81 +165,96 @@ def audio_samples(path, seconds, sample_rate=8000):
     return samples.copy()
 
 
-def waveform(samples, count=160):
-    chunks = np.array_split(samples, min(400, max(1, count)))
-    return [
-        round(float(np.sqrt(np.mean(chunk * chunk))), 4) if chunk.size else 0.0 for chunk in chunks
-    ]
-
-
-def analyze_beat(samples, rate=8000):
-    hop = 256
-    frames = samples.size // hop
-    if frames < 28:
-        raise ValueError("At least one second of music is required.")
-    windows = np.abs(samples[: frames * hop].reshape(-1, hop))
-    rms = np.sqrt(np.mean(windows * windows, axis=1) + 1e-9)
-    novel = np.maximum(0.0, np.diff(rms, prepend=rms[0]))
-    centered = novel - np.mean(novel)
-    best_lag = None
-    best_score = 0.0
-    for bpm in range(65, 191):
-        lag = round(60 * rate / (hop * bpm))
-        if lag < 5 or lag >= len(centered) // 3:
-            continue
-        score = float(
-            np.dot(centered[lag:], centered[:-lag])
-            / (np.linalg.norm(centered[lag:]) * np.linalg.norm(centered[:-lag]) + 1e-9)
-        )
-        if score > best_score:
-            best_lag, best_score = lag, score
-    confident = best_lag is not None and best_score > 0.1 and np.percentile(novel, 70) > 1e-6
-    distance = max(8, int((best_lag or 16) * 0.55))
-    threshold = max(float(np.percentile(novel, 70)) * 2, float(np.percentile(novel, 82)))
-    peaks = []
-    for i in range(distance, frames - distance):
-        region = novel[i - distance // 2 : i + distance // 2 + 1]
-        if (
-            novel[i] > threshold
-            and novel[i] >= np.max(region)
-            and (not peaks or i - peaks[-1] > distance)
-        ):
-            peaks.append(i)
-    return {
-        "bpm": round(60 * rate / (hop * best_lag), 2) if confident else None,
-        "confidence": round(best_score, 3) if confident else 0.0,
-        "reliable": bool(confident),
-        "beat_times": [round(i * hop / rate, 3) for i in peaks[:1500]],
-        "rms": waveform(samples),
-        "energy": [round(float(np.mean(rms[i : i + 32])), 5) for i in range(0, frames, 32)],
-    }
+# Shared by arrangement and music-promo selection.
 
 
 def source_sync(master, recording, rate=8000):
-    from scipy.signal import correlate, correlation_lags
+    """Find camera scratch-audio placement on the complete mastered song.
 
+    Match independent windows with locally normalized FFT correlation. A
+    repeated chorus or clock drift is not a confident match. Offsets use the
+    convention master_time = camera_time + offset.
+    """
+    from scipy.signal import correlate, resample_poly
+
+    unknown = {"offset": None, "confidence": 0.0, "status": "manual"}
     if len(master) < rate * 2 or len(recording) < rate:
-        return {"offset": None, "confidence": 0, "status": "manual"}
-    step = max(1, rate // 100)
-    a = master[: rate * 90]
-    b = recording[: rate * 65]
-    a = a[: len(a) // step * step].reshape(-1, step).mean(axis=1)
-    b = b[: len(b) // step * step].reshape(-1, step).mean(axis=1)
-    a, b = a - a.mean(), b - b.mean()
-    if np.std(a) < 1e-4 or np.std(b) < 1e-4:
-        return {"offset": None, "confidence": 0, "status": "manual"}
-    corr = np.abs(correlate(a, b, mode="full", method="fft"))
-    lags = correlation_lags(len(a), len(b), mode="full")
-    best = int(np.argmax(corr))
-    confidence = float(corr[best] / (np.linalg.norm(a) * np.linalg.norm(b) + 1e-8))
-    runner = corr.copy()
-    runner[max(0, best - 50) : min(len(runner), best + 51)] = 0
-    if confidence < 0.18 or float(np.max(runner) / (corr[best] + 1e-8)) > 0.93:
-        return {"offset": None, "confidence": round(confidence, 3), "status": "manual"}
+        return unknown
+    stride = max(1, rate // 2000)
+    hz = rate / stride
+    a = resample_poly(np.asarray(master, dtype=np.float32), 1, stride)
+    b = resample_poly(np.asarray(recording, dtype=np.float32), 1, stride)
+    # First difference reduces DC and slow level changes in scratch audio.
+    a = np.diff(a, prepend=a[0])
+    b = np.diff(b, prepend=b[0])
+    if np.std(a) < 1e-5 or np.std(b) < 1e-5:
+        return unknown
+    window = min(int(6 * hz), len(b), len(a) // 2)
+    if window < hz:
+        return unknown
+    # Prefix sums yield energy and mean for each matching-length master
+    # region, preventing short loud fragments from dominating correlation.
+    total = np.concatenate(([0.0], np.cumsum(a, dtype=np.float64)))
+    energy = np.concatenate(([0.0], np.cumsum(a * a, dtype=np.float64)))
+    variance = np.maximum(
+        energy[window:] - energy[:-window] - (total[window:] - total[:-window]) ** 2 / window, 1e-12
+    )
+    positions = np.unique(np.linspace(0, max(0, len(b) - window), 5).astype(int))
+    matches = []
+    for pos in positions:
+        segment = b[pos : pos + window].copy()
+        segment -= segment.mean()
+        norm = np.linalg.norm(segment)
+        if norm < 1e-5:
+            continue
+        score = np.abs(correlate(a, segment, mode="valid", method="fft")) / (
+            np.sqrt(variance) * norm + 1e-9
+        )
+        peak = int(np.argmax(score))
+        best = min(1.0, float(score[peak]))
+        # Exclude nearby lobes; another nearly equal match elsewhere in the
+        # song means this window cannot independently prove placement.
+        exclude = int(hz * 0.15)
+        rival = max(
+            float(score[: max(0, peak - exclude)].max(initial=0)),
+            float(score[peak + exclude + 1 :].max(initial=0)),
+        )
+        if best >= 0.22 and best >= 1.20 * rival:
+            matches.append(((peak - pos) / hz, best, pos / hz))
+    if not matches:
+        return unknown
+    if len(matches) == 1:
+        # One short, highly distinctive take is acceptable; a long recording
+        # requires independent corroboration.
+        off, score, _ = matches[0]
+        if len(b) > window * 1.6 or score < 0.65:
+            return {**unknown, "confidence": round(score, 3)}
+        return {
+            "offset": round(off, 4),
+            "confidence": round(score, 3),
+            "status": "matched",
+            "matches": 1,
+        }
+    offsets = np.array([m[0] for m in matches])
+    median = float(np.median(offsets))
+    agreeing = [m for m in matches if abs(m[0] - median) <= 0.025]
+    if len(agreeing) < max(2, math.ceil(len(matches) * 0.75)):
+        return {
+            **unknown,
+            "confidence": round(max(m[1] for m in matches), 3),
+            "drift_seconds": round(float(np.ptp(offsets)), 4),
+        }
+    # Report drift across independent matched windows. Do not silently
+    # declare a changing camera clock synchronized.
+    spread = float(np.ptp([m[0] for m in agreeing]))
+    if spread > 0.035:
+        return {**unknown, "drift_seconds": round(spread, 4)}
     return {
-        "offset": round(float(lags[best]) / 100, 3),
-        "confidence": round(confidence, 3),
+        "offset": round(float(np.median([m[0] for m in agreeing])), 4),
+        "confidence": round(float(np.median([m[1] for m in agreeing])), 3),
         "status": "matched",
+        "matches": len(agreeing),
+        "drift_seconds": round(spread, 4),
     }
 
 
@@ -380,7 +399,89 @@ def read_lrc(lyrics, song_seconds):
     return result
 
 
-def make_timeline(song_id, videos, song_seconds, beats, style, look, *, captions=None, density=1.0):
+def clip_group(name):
+    """Read the normalized upload label or a numbered filename/folder."""
+    name = str(name).replace("\\", "/")
+    for part in name.split("/"):
+        match = re.match(r"^(?:(?:clip|shot|scene)[ _-]*)?(\d+)(?=$|[ _.-])", part, re.I)
+        if match and 1 <= int(match[1]) <= 9999:
+            return int(match[1])
+    return None
+
+
+def ordered_boundaries(videos, duration, target, beat_times):
+    """Reserve a contiguous section for each numbered shot group.
+
+    Alternate takes share one section; they are not separate story beats.
+    Divide time by usable footage capacity, then snap feasible cuts to beats.
+    Never create a nonexistent take, repeat a short group to fill time, or
+    silently omit a requested group.
+    """
+    groups = {}
+    for video in videos:
+        group = clip_group(video.get("name", ""))
+        if group is None:
+            raise ValueError("Ordered editing requires a numbered clip group for every video.")
+        groups.setdefault(group, []).append(video)
+    ordered = sorted(groups.items())
+    capacities = [max(float(v["duration_seconds"]) for v in takes) for _, takes in ordered]
+    if sum(capacities) + 0.001 < duration:
+        raise ValueError(
+            "The numbered groups do not cover the whole song. "
+            "Add longer takes or choose free montage."
+        )
+    if duration < 0.65 * len(ordered):
+        raise ValueError("The song is too short to include every numbered shot group.")
+    remaining = duration
+    cursor = 0.0
+    sections = []
+    for i, ((group, takes), capacity) in enumerate(zip(ordered, capacities, strict=True)):
+        after = capacities[i + 1 :]
+        minimum = max(0.65, remaining - sum(after))
+        maximum = min(capacity, remaining - 0.65 * len(after))
+        if minimum > maximum + 0.001:
+            raise ValueError("A numbered group is too short to fit the song.")
+        ideal = max(minimum, min(maximum, remaining * capacity / sum(capacities[i:])))
+        if not after:
+            end = duration
+        else:
+            goal = cursor + ideal
+            choices = [
+                b
+                for b in beat_times
+                if cursor + minimum <= b <= cursor + maximum and abs(b - goal) <= 0.30
+            ]
+            end = min(choices, key=lambda b: abs(b - goal)) if choices else goal
+        end = round(end, 3)
+        # At most 160 total shots. Short groups remain intact.
+        pieces = max(1, math.ceil((end - cursor) / max(target, duration / 140)))
+        start = cursor
+        for j in range(1, pieces + 1):
+            aim = cursor + (end - cursor) * j / pieces
+            possible = [
+                b
+                for b in beat_times
+                if start + 0.45 <= b <= end - 0.45 * (pieces - j) and abs(b - aim) <= 0.30
+            ]
+            cut = (
+                end
+                if j == pieces
+                else round(min(possible, key=lambda b: abs(b - aim)) if possible else aim, 3)
+            )
+            if cut - start < 0.10:
+                raise ValueError("A numbered group has an unusably short cut.")
+            sections.append((start, cut, takes, cursor, group))
+            start = cut
+        remaining = duration - end
+        cursor = end
+    if len(sections) > MAX_SHOTS:
+        raise ValueError("Ordered edit exceeds the shot limit. Choose a slower pacing.")
+    return sections
+
+
+def make_timeline(
+    song_id, videos, song_seconds, beats, style, look, *, captions=None, density=1.0, ordered=False
+):
     if style not in STYLES or look not in GRADES or not 1 <= len(videos) <= MAX_INPUTS:
         raise ValueError("Choose a supported style, grade and one to twelve videos.")
     duration = bounded_number(song_seconds, 1, MAX_SONG_SECONDS, "song duration")
@@ -395,7 +496,7 @@ def make_timeline(song_id, videos, song_seconds, beats, style, look, *, captions
     # missing/short source is never stretched beyond its real footage duration.
     maximum_take = max(float(v["duration_seconds"]) for v in videos)
     target = max(timing["seconds"] / density, duration / (MAX_SHOTS - 1))
-    if maximum_take < min(duration, target) - 0.15:
+    if not ordered and maximum_take < min(duration, target) - 0.15:
         raise ValueError(
             "No source take is long enough for the selected edit pacing. "
             "Upload a longer performance take or choose a faster cutting style."
@@ -415,12 +516,17 @@ def make_timeline(song_id, videos, song_seconds, beats, style, look, *, captions
         boundaries.append(round(cut, 3))
     if boundaries[-1] < duration:
         boundaries[-1] = duration
+    sections = (
+        ordered_boundaries(videos, duration, target, beat_times)
+        if ordered
+        else [(a, b, videos, 0.0, None) for a, b in zip(boundaries, boundaries[1:], strict=False)]
+    )
     shots = []
     use_counts = {str(v["id"]): 0 for v in videos}
     energy = beats.get("energy") or []
     peak_energy = max(energy, default=1) or 1
     energetic = style in ("drill", "trap", "rock", "edm", "pop", "afrobeats", "psychedelic")
-    for idx, (start, end) in enumerate(zip(boundaries, boundaries[1:], strict=False)):
+    for idx, (start, end, pool, group_start, group) in enumerate(sections):
         # Match actual source motion with musical energy and the selected
         # videography language, while favoring the performing artist when
         # scratch-audio alignment is confident. Avoid round-robin random cuts.
@@ -452,16 +558,28 @@ def make_timeline(song_id, videos, song_seconds, beats, style, look, *, captions
         # A short B-roll insert must not invalidate an entire music video
         # when a longer performance take exists. Select only footage long
         # enough for this specific cut, with no frozen-frame fabrication.
-        eligible_sources = [v for v in videos if float(v["duration_seconds"]) >= span - 0.08]
+        eligible_sources = [
+            v
+            for v in pool
+            if float(v["duration_seconds"]) >= span - 0.001
+            and (
+                not ordered
+                or precisely_matched(v)
+                or float(v["duration_seconds"]) >= end - group_start - 0.001
+            )
+        ]
         if not eligible_sources:
             raise ValueError("No footage can cover a required edit segment.")
-        source = max(eligible_sources, key=shot_score)
+        # Prefer matched performance; never label an unverified in-point synced.
+        source = max(eligible_sources, key=lambda v: (precisely_matched(v), shot_score(v)))
         use_counts[str(source["id"])] += 1
         length = bounded_number(source["duration_seconds"], 0.2, 21600, "video duration")
         offset = source.get("sync_offset")
         synced = precisely_matched(source)
         if synced:
             take_start = max(0, start - float(offset))
+        elif ordered:
+            take_start = min(max(0, start - group_start), max(0, length - span))
         else:
             take_start = (idx * 6.17) % max(0.01, length - span)
         transition = "cut"
@@ -476,6 +594,7 @@ def make_timeline(song_id, videos, song_seconds, beats, style, look, *, captions
             {
                 "id": str(uuid4()),
                 "source_id": str(UUID(str(source["id"]))),
+                "clip_group": group,
                 "start": round(start, 3),
                 "end": round(end, 3),
                 "source_start": round(take_start, 3),
@@ -498,8 +617,10 @@ def make_timeline(song_id, videos, song_seconds, beats, style, look, *, captions
         "duration": round(duration, 3),
         "style": style,
         "look": look,
+        "sequence_mode": "ordered" if ordered else "montage",
         "beat_analysis": {
-            k: beats.get(k) for k in ("bpm", "confidence", "reliable", "rms", "energy")
+            k: beats.get(k)
+            for k in ("bpm", "confidence", "reliable", "rms", "energy", "beat_times")
         },
         "shots": shots,
         "captions": captions or [],
@@ -519,7 +640,7 @@ def validate_timeline(document, recordings):
     if not song or song["media_type"] != "audio":
         raise ValueError("Master song not found in project recordings.")
     duration = bounded_number(document.get("duration"), 1, MAX_SONG_SECONDS, "song length")
-    if duration > float(song["duration_seconds"]) + 0.08:
+    if abs(duration - float(song["duration_seconds"])) > 0.01:
         raise ValueError("Timeline exceeds uploaded master song.")
     shots = document.get("shots")
     if not isinstance(shots, list) or not 1 <= len(shots) <= MAX_SHOTS:
@@ -535,7 +656,7 @@ def validate_timeline(document, recordings):
         start = bounded_number(item.get("start"), 0, duration, "shot start")
         end = bounded_number(item.get("end"), start + 0.09, duration + 0.05, "shot end")
         source = bounded_number(item.get("source_start"), 0, 21600, "shot source start")
-        if abs(start - previous) > 0.11:
+        if abs(start - previous) > 0.002:
             raise ValueError("The timeline contains a gap or overlapping edit.")
         if source + end - start > float(video["duration_seconds"]) + 0.20:
             raise ValueError("A shot exceeds the available recording.")
@@ -543,8 +664,9 @@ def validate_timeline(document, recordings):
         if transition not in TRANSITIONS or (i == 0 and transition != "cut"):
             raise ValueError("Unsupported transition or first-shot fade.")
         overlap = bounded_number(item.get("transition_seconds", 0), 0, 0.8, "transition duration")
-        if transition == "cut":
+        if transition == "cut" or overlap < 0.08:
             overlap = 0
+            transition = "cut"
         elif overlap >= min(end - start, shots[i - 1]["end"] - shots[i - 1]["start"]):
             raise ValueError("The transition is longer than an adjoining shot.")
         grade = item.get("grade")
@@ -558,11 +680,12 @@ def validate_timeline(document, recordings):
                 "start": round(start, 3),
                 "end": round(end, 3),
                 "source_start": round(source, 3),
+                "transition": transition,
                 "transition_seconds": round(overlap, 3),
             }
         )
         previous = end
-    if abs(previous - duration) > 0.11:
+    if abs(previous - duration) > 0.002:
         raise ValueError("Final shot does not reach the end of the song.")
     captions = document.get("captions", [])
     if not isinstance(captions, list) or len(captions) > MAX_CAPTIONS:
@@ -576,7 +699,56 @@ def validate_timeline(document, recordings):
             raise ValueError("Invalid lyric cue.")
         first = bounded_number(item.get("start"), 0, duration, "caption start")
         bounded_number(item.get("end"), first + 0.01, duration + 0.02, "caption end")
-    return {**document, "shots": clean}
+    titles = document.get("titles", [])
+    if not isinstance(titles, list) or len(titles) > 50:
+        raise ValueError("Use at most 50 title overlays.")
+    clean_titles = []
+    for item in titles:
+        if (
+            not isinstance(item, dict)
+            or not isinstance(item.get("text"), str)
+            or not 1 <= len(item["text"]) <= 250
+        ):
+            raise ValueError("Invalid title text.")
+        first = bounded_number(item.get("start"), 0, duration, "title start")
+        last = bounded_number(item.get("end"), first + 0.01, duration + 0.02, "title end")
+        font = item.get("font", "Arial")
+        effect = item.get("effect", "fade")
+        color = item.get("color", "#ffffff")
+        background = item.get("background", "#000000")
+        if font not in (
+            "Arial",
+            "DejaVu Sans",
+            "Liberation Serif",
+            "DejaVu Sans Mono",
+        ) or effect not in ("none", "fade"):
+            raise ValueError("Unsupported title font or animation.")
+        if (
+            not isinstance(color, str)
+            or not isinstance(background, str)
+            or not all(re.fullmatch(r"#[0-9a-fA-F]{6}", x) for x in (color, background))
+        ):
+            raise ValueError("Invalid title color.")
+        clean_titles.append(
+            {
+                "id": str(UUID(str(item.get("id")))),
+                "text": item["text"],
+                "start": round(first, 3),
+                "end": round(last, 3),
+                "font": font,
+                "effect": effect,
+                "color": color,
+                "background": background,
+                "size": bounded_number(item.get("size", 64), 18, 180, "title size"),
+                "opacity": bounded_number(item.get("opacity", 1), 0, 1, "title opacity"),
+                "background_opacity": bounded_number(
+                    item.get("background_opacity", 0), 0, 1, "title background opacity"
+                ),
+                "x": bounded_number(item.get("x", 50), 5, 95, "title horizontal position"),
+                "y": bounded_number(item.get("y", 30), 5, 95, "title vertical position"),
+            }
+        )
+    return {**document, "shots": clean, "titles": clean_titles}
 
 
 def _ff(*args, timeout=240):
@@ -636,9 +808,9 @@ def ass_timestamp(seconds):
     return f"{hours}:{minutes:02d}:{sec:02d}.{centis:02d}"
 
 
-def captions_ass(captions, target):
+def captions_ass(captions, target, titles=None, width=1920, height=1080):
     header = (
-        "[Script Info]\nScriptType: v4.00+\nPlayResX: 1920\nPlayResY: 1080\n\n"
+        f"[Script Info]\nScriptType: v4.00+\nPlayResX: {width}\nPlayResY: {height}\n\n"
         "[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, "
         "OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, "
         "Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, "
@@ -649,6 +821,34 @@ def captions_ass(captions, target):
         "MarginV, Effect, Text\n"
     )
     lines = []
+
+    # Styles are generated only from validated numeric/color/font choices.
+    def ass_color(value, alpha):
+        rgb = value.removeprefix("#")
+        return f"&H{round(255 * (1 - alpha)):02X}{rgb[4:6]}{rgb[2:4]}{rgb[:2]}"
+
+    for i, title in enumerate(titles or []):
+        name = f"Title{i}"
+        border = 3 if title["background_opacity"] > 0 else 1
+        style = (
+            f"Style: {name},{title['font']},{title['size'] * height / 1080:.2f},"
+            f"{ass_color(title['color'], title['opacity'])},&H000000FF,"
+            f"{ass_color(title['background'], title['background_opacity'])},&HFF000000,"
+            f"0,0,0,0,100,100,0,0,{border},{8 if border == 3 else 0},0,5,0,0,0,1\n"
+        )
+        header = header.replace("[Events]", style + "[Events]")
+        clean = title["text"].replace("\\", "").replace("{", "(").replace("}", ")")
+        clean = clean.replace("\r", " ").replace("\n", r"\N")
+        x, y = round(width * title["x"] / 100), round(height * title["y"] / 100)
+        fade = min(300, round((title["end"] - title["start"]) * 250))
+        tags = r"{\an5\pos(" + str(x) + "," + str(y) + ")"
+        if title["effect"] == "fade":
+            tags += r"\fad(" + str(fade) + "," + str(fade) + ")"
+        tags += "}"
+        lines.append(
+            f"Dialogue: 1,{ass_timestamp(title['start'])},{ass_timestamp(title['end'])},"
+            f"{name},,0,0,0,,{tags}{clean}"
+        )
     for cue in captions:
         clean = cue["text"].replace("\\", "").replace("{", "(").replace("}", ")")
         clean = clean.replace("\r", " ").replace("\n", " ")
@@ -657,6 +857,82 @@ def captions_ass(captions, target):
             f"{ass_timestamp(float(cue['end']))},Default,,0,0,0,,{clean}"
         )
     target.write_text(header + "\n".join(lines) + "\n", encoding="utf-8")
+
+
+def audio_stream(path):
+    """Inspect the original audio stream without resampling or normalizing."""
+    try:
+        info = json.loads(
+            subprocess.check_output(
+                [
+                    "ffprobe",
+                    "-v",
+                    "error",
+                    "-select_streams",
+                    "a:0",
+                    "-show_streams",
+                    "-of",
+                    "json",
+                    str(path),
+                ],
+                timeout=30,
+            )
+        )
+        return info["streams"][0]
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError, KeyError) as exc:
+        raise ValueError("The original master audio stream could not be verified.") from exc
+
+
+def audio_fingerprint(path):
+    """Hash every decoded audio sample in canonical 32-bit PCM order."""
+    try:
+        return subprocess.check_output(
+            [
+                "ffmpeg",
+                "-nostdin",
+                "-v",
+                "error",
+                "-i",
+                str(path),
+                "-map",
+                "0:a:0",
+                "-c:a",
+                "pcm_s32le",
+                "-f",
+                "hash",
+                "-hash",
+                "sha256",
+                "pipe:1",
+            ],
+            timeout=120,
+        ).strip()
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ValueError("Could not verify the full mastered audio.") from exc
+
+
+def master_audio_args(path, format_name):
+    """Preserve compressed packets where supported; PCM/FLAC to lossless ALAC.
+
+    ALAC supports up to 24-bit integer PCM. Reject masters that would otherwise
+    silently lose precision. Explicit WebM selection is a lossy delivery copy.
+    """
+    info = audio_stream(path)
+    codec = info.get("codec_name")
+    if format_name == "webm":
+        return ["-c:a", "libopus", "-b:a", "256k"], "lossy_webm"
+    if codec in ("aac", "alac", "mp3"):
+        return ["-c:a", "copy"], "stream_copy"
+    bits = int(info.get("bits_per_raw_sample") or info.get("bits_per_sample") or 0)
+    if info.get("sample_fmt") in ("flt", "fltp", "dbl", "dblp") or bits > 24:
+        raise ValueError(
+            "This master exceeds MP4 lossless integer precision. "
+            "Use an original 16/24-bit WAV, FLAC or ALAC master."
+        )
+    if codec == "flac" or str(codec).startswith("pcm_"):
+        return ["-c:a", "alac"], "lossless_alac"
+    raise ValueError(
+        "This audio codec cannot be preserved in MP4. Upload WAV, FLAC, ALAC, AAC or MP3."
+    )
 
 
 def render_music_video(
@@ -694,28 +970,52 @@ def render_music_video(
     with tempfile.TemporaryDirectory(prefix="autoclip-music-") as tmp:
         folder = Path(tmp)
         output_parts = []
-        shots = doc["shots"]
+        # Quantize every edge against the *absolute* picture frame clock.
+        # Never round individual clip lengths independently (which accumulates).
+        shots = []
+        for idx, raw in enumerate(doc["shots"]):
+            first = round(raw["start"] * fps)
+            last = (
+                math.ceil(doc["duration"] * fps - 1e-7)
+                if idx == len(doc["shots"]) - 1
+                else round(raw["end"] * fps)
+            )
+            if last <= first:
+                raise ValueError("A shot is shorter than one output frame.")
+            overlap = round(raw["transition_seconds"] * fps) / fps
+            if raw["transition"] == "cut" or overlap < 0.08:
+                overlap = 0
+            shots.append(
+                {
+                    **raw,
+                    "start": first / fps,
+                    "end": last / fps,
+                    "transition_seconds": overlap,
+                    "transition": raw["transition"] if overlap else "cut",
+                }
+            )
         for idx, shot in enumerate(shots):
             length = shot["end"] - shot["start"]
             next_o = shots[idx + 1]["transition_seconds"] if idx + 1 < len(shots) else 0
+            frame_count = round((length + next_o) * fps)
             file = folder / f"shot-{idx:03d}.mkv"
             filt = (
                 f"scale={width}:{height}:force_original_aspect_ratio=increase,"
                 f"crop={width}:{height},setsar=1,fps={fps},"
                 f"{grade_filter(shot['grade'])},"
                 f"tpad=stop_mode=clone:stop_duration={next_o + 0.08:.3f},"
-                f"trim=duration={length + next_o:.3f},setpts=PTS-STARTPTS"
+                f"trim=end_frame={frame_count},setpts=PTS-STARTPTS"
             )
             _ff(
                 "-ss",
                 f"{shot['source_start']:.3f}",
                 "-i",
                 str(videos[shot["source_id"]]),
-                "-t",
-                f"{length + next_o + 0.12:.3f}",
                 "-an",
                 "-vf",
                 filt,
+                "-frames:v",
+                str(frame_count),
                 "-pix_fmt",
                 "yuv420p",
                 *video_encoder("h264", crf=20, preset="fast"),
@@ -803,41 +1103,99 @@ def render_music_video(
             visual = stitched
             elapsed += sum(x["end"] - x["start"] for x in new_group)
         caption_args = []
-        if doc.get("captions_enabled") and doc.get("captions"):
+        if (doc.get("captions_enabled") and doc.get("captions")) or doc.get("titles"):
             subtitle = folder / "captions.ass"
-            captions_ass(doc["captions"], subtitle)
+            captions_ass(
+                doc["captions"] if doc.get("captions_enabled") else [],
+                subtitle,
+                doc.get("titles"),
+                width,
+                height,
+            )
             escaped = str(subtitle).replace("\\", "/").replace(":", "\\:")
             caption_args = ["-vf", f"ass='{escaped}'"]
         file_args = ["-movflags", "+faststart"] if format_name == "mp4" else []
+        audio_args, audio_fidelity = master_audio_args(song, format_name)
+        # The original audio is muxed AFTER rendering the picture. No -shortest,
+        # -t, normalization or sample-rate override may truncate the master.
+        # Round the visual length UP to a video frame, not down to a PCM sample.
+        actual_song_duration = media_duration(song)
+        if abs(actual_song_duration - doc["duration"]) > 0.01:
+            raise ValueError("The edit must cover the entire original master song.")
+        frames = math.ceil(actual_song_duration * fps - 1e-7)
+        video_only = folder / ("picture." + format_name)
+        graph = (
+            f"fps={fps},tpad=stop_mode=clone:stop_duration=0.12,"
+            f"trim=end_frame={frames},setpts=PTS-STARTPTS"
+        )
+        if caption_args:
+            graph += "," + caption_args[1]
         _ff(
             "-i",
             str(visual),
+            "-map",
+            "0:v:0",
+            "-an",
+            "-vf",
+            graph,
+            "-frames:v",
+            str(frames),
+            "-pix_fmt",
+            "yuv420p",
+            *encoder,
+            str(video_only),
+            timeout=max(240, int(doc["duration"] * 24)),
+        )
+        _ff(
+            "-i",
+            str(video_only),
             "-i",
             str(song),
             "-map",
             "0:v:0",
             "-map",
             "1:a:0",
-            *caption_args,
-            "-t",
-            f"{doc['duration']:.3f}",
-            "-r",
-            str(fps),
-            "-pix_fmt",
-            "yuv420p",
-            *encoder,
-            "-c:a",
-            "aac" if format_name == "mp4" else "libopus",
-            "-b:a",
-            "256k" if format_name == "mp4" else "160k",
+            "-c:v",
+            "copy",
+            *audio_args,
             *file_args,
             str(destination),
-            timeout=max(240, int(doc["duration"] * 24)),
+            timeout=max(180, int(doc["duration"] * 4)),
         )
+        if audio_fidelity != "lossy_webm":
+            if audio_fingerprint(song) != audio_fingerprint(destination):
+                raise ValueError(
+                    "Master audio samples changed during export. "
+                    "Try a 16/24-bit WAV or FLAC master."
+                )
+            original = audio_stream(song)
+            exported = audio_stream(destination)
+            for field in ("sample_rate", "channels"):
+                if original.get(field) != exported.get(field):
+                    raise ValueError("Export changed master audio sample rate or channel count.")
     if not destination.is_file() or destination.stat().st_size < 1000:
         raise ValueError("No finished video was produced.")
     actual = media_duration(str(destination))
-    if abs(actual - doc["duration"]) > 0.38:
+    picture = json.loads(
+        subprocess.check_output(
+            [
+                "ffprobe",
+                "-v",
+                "error",
+                "-select_streams",
+                "v:0",
+                "-count_packets",
+                "-show_streams",
+                "-of",
+                "json",
+                str(destination),
+            ],
+            timeout=30,
+        )
+    )["streams"][0]
+    if int(picture.get("nb_read_packets", 0)) != frames:
+        raise ValueError("The video picture frame count does not match the master clock.")
+    if abs(actual - doc["duration"]) > max(0.08, 2 / fps):
         raise ValueError("Render duration no longer matches the finished song.")
     return {
         "duration": actual,
@@ -846,6 +1204,8 @@ def render_music_video(
         "aspect": aspect,
         "codec": codec,
         "format": format_name,
+        "audio_fidelity": audio_fidelity,
+        "title_count": len(doc.get("titles", [])),
         "captions_status": "generated"
         if doc.get("captions_enabled") and doc.get("captions")
         else "off",
@@ -924,10 +1284,20 @@ def check_worker_receipt(job, result):
         document.get("captions_enabled") and document.get("captions") and caption != "generated"
     ):
         raise ValueError("Lyric captions not completed.")
+    fidelity = result.get("audio_fidelity")
+    if fidelity is not None and fidelity not in ("stream_copy", "lossless_alac", "lossy_webm"):
+        raise ValueError("Invalid master audio fidelity receipt.")
+    if document.get("titles") and result.get("title_count") != len(document["titles"]):
+        raise ValueError("Title overlays were not rendered.")
     return {
         key: result[key]
         for key in ("kind", "resolution", "aspect", "codec", "format", "shots", "captions_status")
-    } | {"duration": actual, "source_seconds": original}
+    } | {
+        "duration": actual,
+        "source_seconds": original,
+        "audio_fidelity": fidelity,
+        "title_count": result.get("title_count", 0),
+    }
 
 
 def worker_render(job, folder, download, storage_url, upload_result):

@@ -96,9 +96,20 @@ def refine(
     start_s = align_start(start_s, silences or [])
     end_s = align_end(end_s, silences or [])
 
-    # Alignment can only ever widen the clip, so re-check the ceiling.
+    # A duration cap must never slice the final selected word. Remove optional
+    # padding before touching speech; reject impossible/overlapping ranges.
+    first_word, last_word = transcript.time_range(start_word, end_word)
+    if start_word > 0:
+        start_s = max(start_s, min(first_word, transcript.words[start_word - 1].end))
+    if end_word < last_index:
+        end_s = min(end_s, max(last_word, transcript.words[end_word + 1].start))
+    start_s = min(start_s, first_word)
+    end_s = max(end_s, last_word)
     if end_s - start_s > max_duration_s:
-        end_s = start_s + max_duration_s
+        start_s = min(first_word, max(start_s, end_s - max_duration_s))
+        end_s = min(end_s, start_s + max_duration_s)
+    if end_s + 1e-7 < last_word or end_s - start_s < min_duration_s:
+        return None
 
     return Boundary(
         start_s=max(0.0, start_s), end_s=end_s, start_word=start_word, end_word=end_word

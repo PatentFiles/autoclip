@@ -33,6 +33,7 @@ class PlanRequest(BaseModel):
     lyrics_lrc: str = Field(default="", max_length=14000)
     captions: bool = False
     overwrite: bool = False
+    sequence_mode: str = Field(default="montage", pattern="^(ordered|montage)$")
     roles: dict[str, str] = Field(default_factory=dict, max_length=music.MAX_INPUTS)
 
 
@@ -226,7 +227,7 @@ def build_router(user_dependency):
                 if role == "performance" and int(r["audio_count"] or 0):
                     try:
                         cam_audio = music.audio_samples(
-                            signed, min(65, float(r["duration_seconds"]))
+                            signed, min(music.MAX_SONG_SECONDS, float(r["duration_seconds"]))
                         )
                         sync = music.source_sync(samples, cam_audio)
                     except ValueError:
@@ -234,6 +235,7 @@ def build_router(user_dependency):
                 video_specs.append(
                     {
                         "id": str(r["id"]),
+                        "name": r["name"],
                         "duration_seconds": float(r["duration_seconds"]),
                         "role": role,
                         "sync_offset": sync["offset"],
@@ -251,6 +253,7 @@ def build_router(user_dependency):
                 data.look,
                 captions=captions,
                 density=data.density,
+                ordered=data.sequence_mode == "ordered",
             )
             # Sample additional actual frames at distributed shot source
             # in-points, never paste a single source LUT across every take.

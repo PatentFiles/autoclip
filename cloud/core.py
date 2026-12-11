@@ -72,6 +72,7 @@ class Order(BaseModel):
     aspect: Literal["16:9", "9:16", "1:1", "4:5", "21:9"] = "16:9"
     production_preset_id: UUID | None = None
     max_clips: int = Field(default=1, ge=1, le=20)
+    clip_mode: Literal["dialogue", "music"] = "dialogue"
     max_credits: int | None = Field(default=None, ge=0)
     source_path: str | None = Field(default=None, max_length=300)
 
